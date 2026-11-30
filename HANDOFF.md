@@ -63,8 +63,8 @@ redeploy, subdomain mode takes over automatically — no code changes.
 - [ ] Resend account → verify sending domain (add their DNS records in Vercel DNS)
       → `RESEND_API_KEY`.
 
-## 7. SMS — Arkesel or Hubtel (*later*, Phase 4)
-- [ ] Create account, buy initial credits, register default sender ID → `SMS_API_KEY`.
+## 7. SMS — mNotify
+- [ ] Buy SMS credits, register an approved sender ID, and set `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID`.
 
 ## 8. First deploy & platform login
 - [ ] Vercel: import the GitHub repo, set all env vars above, deploy.
@@ -81,7 +81,7 @@ redeploy, subdomain mode takes over automatically — no code changes.
 
 ## Notes
 - Payments run in **fake mode** (instant success) until `PAYSTACK_SECRET_KEY` is set.
-- SMS logs as `queued` (cost-tracked) until `SMS_API_KEY` is set.
+- SMS logs as `queued` (cost-tracked) until `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID` are set.
 - Google button appears automatically once its two env vars exist.
 - Report cards are print-to-PDF HTML today; the R2 pipeline is the swap-in when
   R2 creds exist (template unchanged).

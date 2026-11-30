@@ -102,20 +102,15 @@ logs these as *queued* — nothing breaks.
 
 ---
 
-## 4. SMS — Arkesel
+## 4. SMS — mNotify
 Absence alerts, fee reminders, register nudges and parent blasts.
 
-1. sms.arkesel.com → create an account → verify the business → **buy credits**
-   (SMS to Ghanaian networks; the app tracks cost per school).
-2. **Sender ID → Request** a default sender ID (up to 11 characters, e.g. `SchoolSpec`).
-   Arkesel approves sender IDs manually, usually within a working day. Schools that want
-   their own name on the SMS request theirs in **Settings → School & identity → SMS
-   sender ID** — approve those in your Arkesel account the same way.
-3. **Settings → API Keys → Generate** (v2 key).
-4. Vercel variable: `SMS_API_KEY` = the key. Redeploy.
+1. Buy mNotify SMS credits and generate an enabled BMS API v2 key.
+2. Set `MNOTIFY_SENDER_ID` to your approved sender name (11 characters maximum). A school-specific sender ID in School settings overrides it and must also be approved on your mNotify account.
+3. Set `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID` in Vercel and redeploy. Remove the old Arkesel key in Vercel separately; GitHub pushes do not change deployment secrets.
+4. Confirm OTP sender approval with mNotify before sending login messages.
 
-**Check:** mark a student absent on today's register — the guardian's phone receives the
-SMS, and Settings → (comms) shows it as *sent* instead of *queued*.
+**Check:** mark a student absent on today's register and confirm the guardian receives the SMS. The app's *sent* status means mNotify accepted the request; check mNotify's delivery report for handset delivery.
 
 ---
 
@@ -191,7 +186,7 @@ Account page explains this to the person on the spot.
       the dark splash; airplane mode → the offline chip appears and recently opened pages
       still open
 - [ ] Resend domain *Verified*, test email *Delivered*
-- [ ] Arkesel sender ID *Approved*, test absence SMS received
+- [ ] mNotify sender ID *Approved*, test absence SMS received
 - [ ] Push: test notification arrives on a phone
 - [ ] R2 CORS set, logo upload works
 - [ ] `pnpm run db:migrate` run against Neon after every pull with a new migration
