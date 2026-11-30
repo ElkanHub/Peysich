@@ -203,20 +203,15 @@ watch it arrive.
 
 ---
 
-## 4. SMS — Arkesel
+## 4. SMS — mNotify
 Absence alerts, fee reminders, register nudges and parent blasts.
 
-1. sms.arkesel.com → create an account → verify the business → **buy credits**
-   (SMS to Ghanaian networks; the app tracks cost per school).
-2. **Sender ID → Request** a default sender ID (up to 11 characters, e.g. `SchoolSpec`).
-   Arkesel approves sender IDs manually, usually within a working day. Schools that want
-   their own name on the SMS request theirs in **Settings → School & identity → SMS
-   sender ID** — approve those in your Arkesel account the same way.
-3. **Settings → API Keys → Generate** (v2 key).
-4. Vercel variable: `SMS_API_KEY` = the key. Redeploy.
+1. Create a BMS account, buy SMS credits, and generate and enable a BMS API v2 key.
+2. Set `MNOTIFY_SENDER_ID` to your approved sender name (maximum 11 characters). Approve any custom school sender IDs before setting them in the app. For login messages, confirm OTP sender approval and the app URL with mNotify.
+3. Set the platform SMS provider cost to the rate shown on your mNotify account.
+4. Set Vercel variables `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID`, then redeploy. Remove the old Arkesel key from Vercel separately; GitHub pushes do not change deployment secrets.
 
-**Check:** mark a student absent on today's register — the guardian's phone receives the
-SMS, and Settings → (comms) shows it as *sent* instead of *queued*.
+**Check:** send a test to your own Ghana number, then confirm delivery in mNotify's campaign report. The app's *sent* status means mNotify accepted the request; it does not yet confirm handset delivery.
 
 ---
 
@@ -322,7 +317,7 @@ Then in the app: My Account → change your photo; School settings → upload th
 - [ ] Resend domain `send.schoolspec.com` *Verified*, test email *Delivered*
 - [ ] `_dmarc` present on the root; exactly one SPF `TXT` per name
 - [ ] `support@schoolspec.com` receives mail from outside
-- [ ] Arkesel sender ID *Approved*, test absence SMS received
+- [ ] mNotify sender ID *Approved*, test absence SMS received
 - [ ] Push: test notification arrives on a phone
 - [ ] R2 CORS set, logo upload works
 - [ ] `pnpm run db:migrate` run against Neon after every pull with a new migration

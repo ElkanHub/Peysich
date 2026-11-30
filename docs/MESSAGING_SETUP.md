@@ -31,20 +31,20 @@ Change any of these and tell me before the build starts.
 | Owner's WhatsApp number at sign-up | **Required** |
 | Onboarding nudges (day 2, day 5) | **Sent to you on Telegram first**; you decide to send or to call. Automatic after the first ten schools |
 | WhatsApp numbers | **One** for everything now. A second for platform-to-school later, under the same business |
-| Providers | **Arkesel** for SMS, **Meta direct** for WhatsApp, **Telegram Bot API**, **Resend** for email |
+| Providers | **mNotify** for SMS, **Meta direct** for WhatsApp, **Telegram Bot API**, **Resend** for email |
 | Minimum top-up | **GHS 20** |
 
 ---
 
-## 1 · Arkesel (SMS) — do first, unlocks everything in cedis
+## 1 · mNotify (SMS) — do first, unlocks everything in cedis
 
-Already wired in the app; this is housekeeping.
+The app uses BMS API v2. SMS outbox rows wait until both `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID` are set.
 
-1. Sign in at arkesel.com. Under **Sender IDs**, register **SchoolSpec** (11 characters max). This is the name on every SMS a school sends until the school's own sender ID is approved.
-2. Buy **no-expiry** credits, not the 3-month ones. GHS 2,000 buys about 80,000 SMS at 2.5p; smaller bundles cost more per SMS. Start with GHS 500 (about 20,000 SMS) for the pilot.
-3. Set a **low-balance alert** in Arkesel to your email at 5,000 credits.
-4. Copy the API key into Vercel as `SMS_API_KEY` (it is already there; confirm it is the live key).
-5. For each school that wants its own name on SMS: Arkesel registers sender IDs per name and needs the school's name and a short justification. Do it from your account on the school's behalf when they ask; the app already shows "the name parents see on SMS" under School settings.
+1. Create a BMS account, enable an API v2 key, and buy SMS credits.
+2. Set `MNOTIFY_SENDER_ID` to your approved sender name (11 characters max). Register each school's custom sender ID on the same account before using it; a school-specific setting overrides this default.
+3. Because the app sends login credentials by SMS, ask mNotify to approve the appropriate sender ID for OTP/login messages with the correct app URL. Confirm the login message format with mNotify before switching live traffic.
+4. Check your current SMS cost per segment and update the platform's SMS provider cost in **Platform → Settings**. The existing estimate is based on Arkesel and must not be treated as mNotify pricing.
+5. Add `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID` in Vercel and redeploy. Remove the old Arkesel key from Vercel separately. Send a test SMS to your own Ghana number, check the outbox and the mNotify delivery report, then test a login message.
 
 **Unlocks:** steps 1 to 4 of the build (wallet, pings, links, everything by SMS).
 
@@ -160,7 +160,8 @@ Thirty templates. If Meta files any as Marketing, rewrite it to be more plainly 
 
 | Variable | From |
 |---|---|
-| `SMS_API_KEY` | Arkesel (exists) |
+| `MNOTIFY_API_KEY` | mNotify BMS API v2 |
+| `MNOTIFY_SENDER_ID` | Your approved default sender name; schools with their own approved sender name can override it |
 | `RESEND_API_KEY` | Resend (exists) |
 | `EMAIL_FROM`, `EMAIL_BILLING_FROM`, `EMAIL_REPLY_TO` | Section 2 |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OPS_TOKEN` | Section 3 |
@@ -180,7 +181,7 @@ Thirty templates. If Meta files any as Marketing, rewrite it to be more plainly 
 
 | You do | The build can then switch on |
 |---|---|
-| 1 Arkesel housekeeping | Wallet, prices, SMS pings, notice links, the Messaging card |
+| 1 mNotify setup | Wallet, prices, SMS pings, notice links, the Messaging card |
 | 2 Resend domain | Platform emails, receipts, the welcome |
 | 3 Telegram bots | Free staff and parent channel; your alerts |
 | 4 Paystack webhook check | Top-ups |

@@ -16,9 +16,8 @@ export const LOW_BALANCE_PESEWAS = 2000;     // the banner shows under this
 export type Channel = "sms" | "whatsapp" | "telegram" | "push" | "email";
 export const CHANNELS: Channel[] = ["sms", "whatsapp", "telegram", "push", "email"];
 
-/** Seed prices. Cost is what the provider charges us, in whole pesewas:
- *  Arkesel is 2.5p per SMS, stored as 3 (integers only; the console shows
- *  the rounded figure, the real invoice comes from Arkesel). */
+/** Seed prices. SMS provider cost is an old Arkesel estimate, stored in whole
+ *  pesewas. Update it in Platform Settings to match the active provider. */
 const DEFAULT_PRICES: Record<Channel, { pricePesewas: number; costPesewas: number }> = {
   sms: { pricePesewas: SMS_COST_PESEWAS, costPesewas: 3 },
   whatsapp: { pricePesewas: 8, costPesewas: 5 },

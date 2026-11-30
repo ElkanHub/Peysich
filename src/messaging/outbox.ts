@@ -4,7 +4,7 @@ import { outbox, walletLedger } from "@/db/schema";
 import { sendEmail } from "@/lib/notify";
 import { pushEnabled, pushToUsers } from "@/lib/push";
 import { uid } from "@/lib/utils";
-import { arkeselConfigured, sendArkesel } from "./providers/arkesel";
+import { mnotifyConfigured, sendMnotify } from "./providers/mnotify";
 import { sendTelegram, sendTelegramDocument, telegramConfigured } from "./providers/telegram";
 import { docBuffer } from "./docs";
 import { sendWhatsAppTemplate, whatsappConfigured } from "./providers/whatsapp";
@@ -25,7 +25,7 @@ const CLAIM_MINUTES = 10; // a claimed row that never finished is retried after 
 const minutes = (n: number) => new Date(Date.now() + n * 60000);
 
 const configured = (r: OutboxRow) =>
-  r.channel === "sms" ? arkeselConfigured()
+  r.channel === "sms" ? mnotifyConfigured()
     : r.channel === "whatsapp" ? whatsappConfigured()
       : r.channel === "telegram" ? telegramConfigured(r.meta.bot ?? "school")
         : r.channel === "push" ? pushEnabled
@@ -33,7 +33,7 @@ const configured = (r: OutboxRow) =>
 
 async function deliver(r: OutboxRow, s: Awaited<ReturnType<typeof getSettings>>): Promise<{ providerId?: string }> {
   switch (r.channel) {
-    case "sms": return sendArkesel({ to: r.to, body: r.body, senderId: r.meta.senderId });
+    case "sms": return sendMnotify({ to: r.to, body: r.body, senderId: r.meta.senderId });
     case "whatsapp": return sendWhatsAppTemplate({
       phoneNumberId: r.plane === "platform" ? s.wa_number_platform : s.wa_number_school,
       to: r.to, template: r.meta.template ?? "", params: r.meta.params ?? [],

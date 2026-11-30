@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { outbox, schools, walletLedger } from "@/db/schema";
 import { requireConsole } from "@/core/console";
 import { lastMonths, monthLabel } from "@/core/finance";
-import { arkeselBalance } from "@/messaging/providers/arkesel";
+import { mnotifyBalance } from "@/messaging/providers/mnotify";
 import { getSettings } from "@/messaging/settings";
 import { getPrices, ghs, type Channel } from "@/messaging/wallet";
 import { Columns, PILLAR, SegBar, TrendLine } from "@/modules/analytics/charts";
@@ -55,7 +55,7 @@ async function Overview({ allSchools }: { allSchools: { id: string; name: string
     }).from(outbox).where(gte(outbox.createdAt, since)).groupBy(sql`to_char(${outbox.createdAt}, 'YYYY-MM')`, outbox.channel, outbox.status),
     db.select({ n: sql<number>`coalesce(sum(${walletLedger.pesewas}),0)`, c: sql<number>`count(*)` }).from(walletLedger)
       .where(and(gte(walletLedger.createdAt, monthStart), sql`${walletLedger.kind} in ('topup','manual')`, sql`${walletLedger.pesewas} > 0`)),
-    getPrices(), getSettings(), arkeselBalance(),
+    getPrices(), getSettings(), mnotifyBalance(),
   ]);
   const cost = (channel: string, n: number, parts: number) => (channel === "sms" ? parts : n) * (prices[channel as Channel]?.costPesewas ?? 0);
   const name = new Map(allSchools.map((s) => [s.id, s.name]));
@@ -128,7 +128,7 @@ async function Overview({ allSchools }: { allSchools: { id: string; name: string
         <Card>
           <h2 className="font-semibold">Providers</h2>
           <ul className="mt-2 space-y-1 text-sm">
-            <li>Arkesel SMS left: <b data-nums="">{smsLeft ?? "not connected"}</b></li>
+            <li>mNotify SMS credits left: <b data-nums="">{smsLeft ?? "not connected"}</b></li>
             <li>Resend emails this month: <b data-nums="">{rows.filter((r) => r.channel === "email").reduce((a, r) => a + Number(r.n), 0)}</b> of 3,000 on the free plan</li>
             <li>Meta quality rating: <b>{settings.wa_quality || "not read yet"}</b> · {settings.wa_daily_cap} WhatsApp recipients a day</li>
             <li>Prices: WhatsApp {prices.whatsapp.pricePesewas}p · SMS {prices.sms.pricePesewas}p a part · <Link href="/platform/settings" className="text-primary">change</Link></li>
