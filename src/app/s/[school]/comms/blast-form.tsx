@@ -4,36 +4,45 @@ import { Field, inputCls, btnCls } from "@/ui/kit";
 import { ConfirmButton } from "@/ui/confirm";
 import { linkUrl, render, titleOf } from "@/messaging/render";
 import type { ParentReach } from "@/messaging/messages";
+import { isGsm } from "@/messaging/sms-parts";
 import { smsSegments, withSignature } from "./sms";
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const BUNDLES = [20, 50, 100, 200];
 
-/** "Message every parent": the box, a live count underneath, and a confirm
- *  that carries the real numbers — who gets it how, the cost and the balance
- *  after — before money leaves. The text itself lives in the app; the ping
- *  carries its first line and a link. Phone-only parents get the whole text. */
+/** "Message every parent": the box, a live count underneath — letters, SMS
+ *  each, who goes free and who by SMS, the exact cost and the balance after —
+ *  and a confirm that repeats the numbers before money leaves. Short of
+ *  balance, the button becomes "Send and top up": everyone on Telegram or the
+ *  app gets it now, the SMS wait, and paying sends them by themselves. */
 export function BlastForm({ action, schoolName, reach, emails }: {
   action: (f: FormData) => void | Promise<void>; schoolName: string; reach: ParentReach; emails: number;
 }) {
   const [body, setBody] = useState("");
   const [viaSms, setViaSms] = useState(true);
   const [viaEmail, setViaEmail] = useState(false);
-  // the same two texts notify() sends: the ping with a link, and the whole text
+  // the same two texts notify() sends: the ping with a link, and the whole text for phone-only parents
   const ping = render("announcement_ping", { school: schoolName, title: titleOf(body), link: linkUrl("x".repeat(12)) });
   const full = withSignature(body, schoolName);
-  const sms = reach.smsPing + reach.smsFull;
-  const people = reach.whatsapp + sms + reach.free;
-  const cost = reach.whatsapp * reach.whatsappPrice
-    + (reach.smsPing * smsSegments(ping) + reach.smsFull * smsSegments(full)) * reach.smsPrice;
+  const pingParts = smsSegments(ping), fullParts = smsSegments(full);
+  const smsPeople = reach.smsPing + reach.smsFull;
+  const smsCount = reach.smsPing * pingParts + reach.smsFull * fullParts;
+  const people = smsPeople + reach.free;
+  const cost = smsCount * reach.smsPrice;
   const enough = reach.balance >= cost;
-  const split = [reach.whatsapp && `${reach.whatsapp} by WhatsApp`, sms && `${sms} by SMS`,
-    reach.free && `${reach.free} in the app or on Telegram only`].filter(Boolean).join(" and ");
+  const short = Math.max(0, cost - reach.balance);
+  const bundle = BUNDLES.find((b) => b * 100 >= short) ?? Math.ceil(short / 100);
+  const plain = isGsm(body);
+  const topUp = viaSms && reach.smsOn && !enough;
+
   const title = viaSms ? `Send to ${people} parents?` : `Email ${emails} parents?`;
-  const money = enough ? `Cost ${ghs(cost)}. Balance after ${ghs(reach.balance - cost)}.`
-    : `Not enough balance. This will reach the app and Telegram for free; top up GHS ${Math.max(20, Math.ceil((cost - reach.balance) / 100))} to send the pings.`;
   const detail = [
-    viaSms && `${split || "Nobody has a phone number yet"}. ${money}`,
-    viaSms && reach.smsFull > 0 && `${reach.smsFull} parents without a smartphone get the whole text by SMS; the others get its first line and a link to read it.`,
+    viaSms && (reach.smsOn
+      ? `${reach.free} free in the app or on Telegram, ${smsPeople} by SMS (${smsCount} SMS). Cost ${ghs(cost)}.`
+      : `${reach.free} get it in the app or on Telegram. SMS is not switched on yet, so ${smsPeople} parents without them are not reached.`),
+    topUp && `Your balance is ${ghs(reach.balance)}: the free ones go now, the SMS wait, and they send by themselves as soon as you pay GHS ${bundle} (plus Paystack's fee) on the next screen.`,
+    viaSms && reach.smsOn && enough && `Balance after ${ghs(reach.balance - cost)}.`,
+    viaSms && reach.smsFull > 0 && `${reach.smsFull} parents without a smartphone get the whole text by SMS; the others get its first line and a link.`,
     viaEmail && `${emails} parents have an email.`,
     "There is no un-send.",
   ].filter(Boolean).join(" ");
@@ -44,21 +53,49 @@ export function BlastForm({ action, schoolName, reach, emails }: {
         <textarea name="body" rows={4} maxLength={1000} required className={inputCls}
           value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
-      <p className="text-[14px] text-muted-foreground" data-nums="">
-        {people} parents · {ghs(cost)} for all
-        <span className="block text-[13px]">The first line is what the ping shows. Parents tap the link to read the rest.</span>
-      </p>
+      <div className="flex justify-between text-[13px] text-muted-foreground" data-nums="">
+        <span>{body.length} letters · the link SMS is {pingParts} SMS, the whole text {fullParts}</span>
+        <span>{reach.smsPrice}p an SMS</span>
+      </div>
+      {!plain && (
+        <p className="rounded-md bg-warning-soft px-3 py-2 text-[13.5px] text-warning">
+          A curly quote, dash or emoji makes each SMS hold only 70 letters. Use plain &apos; and &quot; to keep it cheap.
+        </p>
+      )}
+      {viaSms && (
+        <div className="rounded-lg border border-border p-3 text-[14px]">
+          <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+            <div className="h-full bg-success" style={{ width: `${people ? (reach.free / people) * 100 : 0}%` }} />
+            <div className="h-full bg-primary" style={{ width: `${people ? (smsPeople / people) * 100 : 0}%` }} />
+          </div>
+          <div className="mt-2 flex justify-between"><span>App or Telegram</span><span data-nums="">{reach.free} · free</span></div>
+          <div className="flex justify-between">
+            <span>SMS</span>
+            <span data-nums="">{reach.smsOn ? `${smsPeople} parents · ${smsCount} SMS` : "not switched on yet"}</span>
+          </div>
+          {reach.smsOn && (
+            <>
+              <div className="mt-1.5 flex justify-between border-t border-border pt-1.5 font-semibold"><span>Cost</span><span data-nums="">{ghs(cost)}</span></div>
+              <div className={enough ? "flex justify-between text-muted-foreground" : "flex justify-between text-danger"}>
+                <span>Balance after</span>
+                <span data-nums="">{enough ? ghs(reach.balance - cost) : `${ghs(short)} short`}</span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
       <div className="flex gap-4 text-[15px]">
         <label className="flex items-center gap-1.5">
-          <input type="checkbox" name="viaSms" checked={viaSms} onChange={(e) => setViaSms(e.target.checked)} /> WhatsApp or SMS
+          <input type="checkbox" name="viaSms" checked={viaSms} onChange={(e) => setViaSms(e.target.checked)} /> App, Telegram &amp; SMS
         </label>
         <label className="flex items-center gap-1.5">
           <input type="checkbox" name="viaEmail" checked={viaEmail} onChange={(e) => setViaEmail(e.target.checked)} /> Email
         </label>
       </div>
+      {topUp && <input type="hidden" name="topupGhs" value={bundle} />}
       <ConfirmButton className={btnCls + " h-11 w-full text-[15px]"} title={title} body={detail}
-        confirmLabel="Send" disabled={!body.trim() || (!viaSms && !viaEmail)}>
-        Send
+        confirmLabel={topUp ? `Send and top up GHS ${bundle}` : "Send"} disabled={!body.trim() || (!viaSms && !viaEmail)}>
+        {topUp ? `Send and top up GHS ${bundle}` : viaSms && reach.smsOn ? `Send · ${ghs(cost)}` : "Send"}
       </ConfirmButton>
     </form>
   );

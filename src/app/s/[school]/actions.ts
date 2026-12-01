@@ -83,7 +83,6 @@ export async function saveBranding(slug: string, f: FormData) {
       motto: String(f.get("motto") ?? ""), address: String(f.get("address") ?? ""),
       phone: String(f.get("phone") ?? ""), email: String(f.get("email") ?? ""),
       primaryColor: String(f.get("primaryColor") ?? ""),
-      smsSenderId: String(f.get("smsSenderId") ?? ""),
     },
     ownerPhone: String(f.get("ownerPhone") ?? "").trim() || null,
     updatedAt: new Date(),

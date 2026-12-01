@@ -32,7 +32,6 @@ const COLUMNS: [string, keyof ImportRow, string][] = [
   ["Guardian Occupation", "guardianOccupation", ""],
   ["Guardian Email", "guardianEmail", ""],
   ["Guardian Prefers (phone/sms/portal)", "guardianContactPref", "How the school reaches them. Blank = phone call."],
-  ["Parent WhatsApp", "guardianWhatsapp", "Their WhatsApp number, only if they agreed to get school messages on WhatsApp. Blank = SMS."],
   ["Emergency Name", "emergencyName", "Backup contact + relation."],
   ["Emergency Phone", "emergencyPhone", ""],
   ["Payment Note", "paymentNote", "How/where this family pays fees."],

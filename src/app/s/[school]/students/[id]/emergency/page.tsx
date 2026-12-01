@@ -42,7 +42,7 @@ export default async function Emergency({ params }: { params: Promise<{ school: 
         </Field>
         <ConfirmButton danger className={cn(btnDangerCls, "h-14 w-full text-[18px]")} disabled={parents.length === 0}
           title={`Send to ${parents.length} parent${parents.length === 1 ? "" : "s"} now?`}
-          body={`${who.join("; ")}. Emergencies go by WhatsApp and SMS both, even when the messaging balance is empty. There is no un-send.`}
+          body={`${who.join("; ")}. Emergencies go by SMS (and Telegram or the app when linked), even when the SMS balance is empty. There is no un-send.`}
           confirmLabel="Send now">
           Send now
         </ConfirmButton>

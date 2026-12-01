@@ -10,31 +10,39 @@ import { schools } from "@/db/schema";
 import { withFlash } from "@/lib/flash";
 import { initCheckout, onlinePayEnabled } from "@/lib/paystack";
 import {
-  addManualCredit, CHANNELS, ghs, MIN_TOPUP_PESEWAS, setPrice, topUpReference, type Channel,
+  addManualCredit, CHANNELS, ghs, MIN_TOPUP_PESEWAS, setPrice, topUpReference, withPaystackFee, type Channel,
 } from "./wallet";
-import { logTimeline, syncWhatsApp } from "./platform";
+import { logTimeline } from "./platform";
 import { setTelegramWebhook, telegramConfigured } from "./providers/telegram";
 import { EDITABLE_SETTINGS, getSettings, setSetting } from "./settings";
 
+/** Bound and posted values can be forged: only ever go back to a page of this app. */
+const safePath = (p: unknown) => typeof p === "string" && p.startsWith("/") && !p.startsWith("//") ? p : "/billing";
+
 /** School side: open Paystack for a wallet top-up. The form posts either a
- *  preset button (`amount`) or the typed box (`custom`), in cedis. */
+ *  preset button (`amount`) or the typed box (`custom`), in cedis — the
+ *  credit. Paystack's fee (Platform Settings, 1.95%) is added on top of the
+ *  charge. `back` is where to land after paying (the send screen, say); held
+ *  SMS go out by themselves once the money is in. */
 export async function startWalletTopUp(slug: string, f: FormData) {
   const { school, user } = await requireSchool(slug, ["admin"]);
   const ghsIn = Number(f.get("amount") || f.get("custom") || 0);
   const pesewas = Math.round(ghsIn * 100);
+  const back = safePath(f.get("back"));
   if (!Number.isFinite(pesewas) || pesewas < MIN_TOPUP_PESEWAS)
     redirect(withFlash("/billing", `The smallest top-up is ${ghs(MIN_TOPUP_PESEWAS)}. Nothing was charged.`, { error: true }));
   if (!onlinePayEnabled)
     redirect(withFlash("/billing", "Online payment is not switched on yet, so top-ups are added by SchoolSpec for now. Call us.", { error: true }));
   const reference = topUpReference(pesewas);
+  const { charge } = withPaystackFee(pesewas, Number((await getSettings()).paystack_fee_bps));
   const email = (user as { email?: string }).email ?? `${slug}@schoolspec.com`;
   // Paystack's refusal comes back as its own sentence on Billing, never the error screen
   let checkoutUrl: string;
   try {
     ({ checkoutUrl } = await initCheckout({
-      email, amountPesewas: pesewas, reference,
-      callbackUrl: `/billing?topup=${reference}`,
-      metadata: { kind: "wallet", schoolId: school.id },
+      email, amountPesewas: charge, reference,
+      callbackUrl: `/billing?topup=${reference}${back !== "/billing" ? `&back=${encodeURIComponent(back)}` : ""}`,
+      metadata: { kind: "wallet", schoolId: school.id, creditPesewas: String(pesewas) },
     }));
   } catch (e) {
     const { opsAlert } = await import("./outbox");
@@ -101,14 +109,15 @@ export async function saveMessagingSettings(f: FormData) {
   redirect(withFlash("/platform/settings", "Messaging settings saved. They apply to the next send."));
 }
 
-/** Console: ask Meta for every template's status now (the daily sweep also does). */
-export async function syncTemplatesNow() {
+/** Console: read the mNotify credit now (the minute worker does it hourly). */
+export async function checkSmsCreditNow() {
   await requirePlatformAdmin();
-  const s = await getSettings();
-  const n = await syncWhatsApp(s.wa_number_school, s.wa_quality);
-  revalidatePath("/platform/settings");
-  redirect(withFlash("/platform/settings",
-    n ? `${n} WhatsApp templates checked with Meta.` : "Nothing came back from Meta. Check WHATSAPP_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID.", { error: !n }));
+  const { watchProvider } = await import("./provider-watch");
+  const c = await watchProvider(true);
+  revalidatePath("/platform/messaging");
+  redirect(withFlash("/platform/messaging", c?.credit != null
+    ? `mNotify has ${c.credit.toLocaleString()} SMS. Schools have prepaid ${c.prepaid.toLocaleString()}.`
+    : "mNotify did not answer. Check MNOTIFY_API_KEY and MNOTIFY_SENDER_ID in Vercel.", { error: c?.credit == null }));
 }
 
 /** Console: point both Telegram bots at this deployment. Done once per domain. */

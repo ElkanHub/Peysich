@@ -1,27 +1,30 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  contactChannels, guardians, messageTemplates, outbox, pushSubscriptions, staff, walletLedger, type OutboxMeta,
+  contactChannels, guardians, outbox, pushSubscriptions, staff, walletLedger, type OutboxMeta,
 } from "@/db/schema";
 import { pushEnabled } from "@/lib/push";
 import { uid } from "@/lib/utils";
 import { drainOutbox, opsAlert } from "./outbox";
+import { mnotifyConfigured } from "./providers/mnotify";
 import { telegramConfigured } from "./providers/telegram";
-import { whatsappConfigured } from "./providers/whatsapp";
-import { fill, render, waParams, type Vars } from "./render";
+import { render, type Vars } from "./render";
 import { getSettings } from "./settings";
 import { smsParts } from "./sms-parts";
-import { TEMPLATES, isEmergency, urgentByDefault, type MessageKind } from "./templates";
+import { TEMPLATES, urgentByDefault, type MessageKind } from "./templates";
 import { getBalance, getPrices, ghs, type Channel } from "./wallet";
 
 /** The one door (docs/MESSAGING_BUILD_PLAN.md §1). Nothing else in the app
  *  sends a message. In order: render the kind's fixed sentence, load how the
- *  person can be reached, route (the app and Telegram always, free; then
- *  WhatsApp if there is a number and consent, else SMS; emergencies both),
- *  price the paid sends against the wallet, write one outbox row per channel,
- *  and say what it did so the toast can. */
+ *  person can be reached, route (the app, Telegram and email free; then one
+ *  SMS by mNotify when there is a phone), price the SMS against the wallet,
+ *  write one outbox row per channel, and say what it did so the toast can.
+ *  Every SMS goes from the one sender ID (MNOTIFY_SENDER_ID, "SchoolSpec") and
+ *  carries the school's name in its text. */
 
-export type NotifySchool = { id: string; name: string; branding?: { smsSenderId?: string } };
+/** `branding` rides along on school rows; nothing here reads it any more
+ *  (one shared sender ID for every school). */
+export type NotifySchool = { id: string; name: string; branding?: unknown };
 export type NotifyTo =
   | { kind: "guardian"; id: string }
   | { kind: "staff"; id: string }
@@ -34,13 +37,12 @@ export type NotifyOpts = {
   vars?: Vars;
   link?: string;      // the one-tap link, rendered into {{link}}
   url?: string;       // where the app notification opens
-  urgent?: boolean;   // WhatsApp and SMS both, and may overdraw (emergencies already do)
+  urgent?: boolean;   // may overdraw the wallet (emergencies and absence already do)
   fullText?: string;  // a phone-only parent gets this by SMS instead of the ping with a link
   messageId?: string; // the `messages` row this ping is for
-  senderId?: string;  // override the school's SMS sender name
   logKind?: string;   // override the outbox kind (the sendSms shim uses it)
   /** A paper that goes with it: the PDF is attached on email and sent on Telegram.
-   *  WhatsApp and SMS carry the kind's sentence, the ping that says it arrived. */
+   *  The SMS carries the kind's sentence, the ping that says it arrived. */
   doc?: { kind: "invoice" | "receipt"; id: string; name: string };
   /** The email, when the person has an address: without it, email stays quiet. */
   email?: { subject: string; html: string };
@@ -60,27 +62,26 @@ export type NotifyResult = {
 /** How one person can be reached. */
 export type Recipient = {
   phone: string | null; email: string | null; userId: string | null; phoneOnly: boolean;
-  whatsapp: string | null; telegram: string | null; hasPush: boolean;
+  telegram: string | null; hasPush: boolean;
 };
-export type RouteEnv = {
-  whatsapp: boolean; telegram: boolean; approved: Set<string>;
-  smsPrice: number; whatsappPrice: number;
-};
+/** `sms` is false until mNotify is set up: no SMS is written or charged then. */
+export type RouteEnv = { sms: boolean; telegram: boolean; smsPrice: number };
+
+/** The shared sender says "SchoolSpec", so the text must say which school. */
+export const withSchoolName = (text: string, school: string) =>
+  !school || text.toLowerCase().includes(school.toLowerCase()) ? text : `${school}: ${text}`;
 export type Planned = {
   channel: Channel; to: string; body: string; parts: number; price: number; meta: OutboxMeta;
 };
 
 /** The routing rule, pure: which channels this person gets this message on,
  *  with the text and the price of each. */
-export function route(o: Pick<NotifyOpts, "school" | "kind" | "vars" | "link" | "url" | "urgent" | "fullText" | "senderId" | "doc" | "email">,
+export function route(o: Pick<NotifyOpts, "school" | "kind" | "vars" | "link" | "url" | "fullText" | "doc" | "email">,
   r: Recipient, env: RouteEnv): Planned[] {
-  const tpl = TEMPLATES[o.kind];
   const vars = { school: o.school.name, link: o.link, ...o.vars };
   // no smartphone: the whole text by SMS, no link to tap
   const full = !!o.fullText && r.phoneOnly;
   const text = full ? render("blast", { text: o.fullText, school: o.school.name }) : render(o.kind, vars);
-  // the school's registered sender name; blank falls through to SchoolSpec in the provider
-  const senderId = o.senderId || o.school.branding?.smsSenderId || undefined;
   const out: Planned[] = [];
   if (r.userId && r.hasPush)
     out.push({ channel: "push", to: r.userId, body: text.slice(0, 140), parts: 1, price: 0, meta: { title: o.school.name, url: o.url ?? "/" } });
@@ -93,35 +94,18 @@ export function route(o: Pick<NotifyOpts, "school" | "kind" | "vars" | "link" | 
       meta: { subject: o.email?.subject ?? `${o.school.name}: ${o.doc?.name ?? "message"}`,
         html: o.email?.html ?? `<p style="font-family:system-ui,sans-serif;font-size:15px">${text}</p>`,
         fromName: o.school.name, ...(o.doc ? { doc: o.doc } : {}) } });
-
-  const sms = (): Planned => {
-    const parts = smsParts(text);
-    return { channel: "sms", to: r.phone!, body: text, parts, price: parts * env.smsPrice, meta: { senderId } };
-  };
-  const wa = "wa" in tpl ? tpl.wa as { name: string; text?: string } : null;
-  const params = !full && wa && r.whatsapp && env.whatsapp && env.approved.has(wa.name)
-    ? waParams(wa.text ?? tpl.sms, vars) : null;
-  if (params && wa) {
-    const both = !!r.phone && (o.urgent || isEmergency(o.kind));
-    out.push({
-      channel: "whatsapp", to: r.whatsapp!, body: fill(wa.text ?? tpl.sms, vars), parts: 1, price: env.whatsappPrice,
-      meta: { template: wa.name, params, senderId, ...(r.phone && !both ? { smsFallback: { to: r.phone, body: text } } : {}) },
-    });
-    if (both) out.push(sms());
-  } else if (r.phone) out.push(sms());
+  // the one paid channel: an SMS by mNotify, from the shared sender
+  if (r.phone && env.sms) {
+    const body = withSchoolName(text, o.school.name);
+    const parts = smsParts(body);
+    out.push({ channel: "sms", to: r.phone, body, parts, price: parts * env.smsPrice, meta: {} });
+  }
   return out;
 }
 
 export async function routeEnv(): Promise<RouteEnv> {
-  const whatsapp = whatsappConfigured();
-  const [prices, approved] = await Promise.all([
-    getPrices(),
-    whatsapp ? db.select({ name: messageTemplates.name }).from(messageTemplates).where(eq(messageTemplates.status, "APPROVED")) : [],
-  ]);
-  return {
-    whatsapp, telegram: telegramConfigured(), approved: new Set(approved.map((a) => a.name)),
-    smsPrice: prices.sms.pricePesewas, whatsappPrice: prices.whatsapp.pricePesewas,
-  };
+  const prices = await getPrices();
+  return { sms: mnotifyConfigured(), telegram: telegramConfigured(), smsPrice: prices.sms.pricePesewas };
 }
 
 const key = (to: NotifyTo) => to.kind === "phone" ? `phone:${to.phone}` : `${to.kind}:${to.id}`;
@@ -149,36 +133,35 @@ export async function loadRecipients(schoolId: string, tos: NotifyTo[]): Promise
     const c = chan.get(k);
     out.set(k, {
       phone: x.phone || null, email: x.email || null, userId: x.userId, phoneOnly,
-      whatsapp: c?.whatsappConsent && c.whatsapp ? c.whatsapp : null,
       telegram: c?.telegramChatId ?? null, hasPush: !!x.userId && pushers.has(x.userId),
     });
   };
   for (const g of gs) add(`guardian:${g.id}`, g, g.pref === "phone");
   for (const s of ss) add(`staff:${s.id}`, s, false);
   for (const t of tos) if (t.kind === "phone" && t.phone)
-    out.set(key(t), { phone: t.phone, email: t.email ?? null, userId: null, phoneOnly: false, whatsapp: null, telegram: null, hasPush: false });
+    out.set(key(t), { phone: t.phone, email: t.email ?? null, userId: null, phoneOnly: false, telegram: null, hasPush: false });
   return out;
 }
 
 const empty = (status: NotifyResult["status"] = "skipped"): NotifyResult => ({
   sent: 0, held: 0, failed: 0, free: 0, costPesewas: 0, status,
-  channels: { sms: 0, whatsapp: 0, telegram: 0, push: 0, email: 0 },
+  channels: { sms: 0, telegram: 0, push: 0, email: 0 },
 });
 
 type Row = Omit<NotifyOpts, "school">;
 
 /** What a batch would do, without doing it: the channel split and the cost
- *  for the confirm box ("153 by WhatsApp and 27 by SMS. Cost GHS 13.86."). */
+ *  for the confirm box ("27 by SMS, 153 free. Cost GHS 1.35."). */
 export async function quoteNotify(school: NotifySchool, rows: Row[]) {
   const [env, people, balance] = await Promise.all([
     routeEnv(), loadRecipients(school.id, rows.map((r) => r.to)), getBalance(school.id),
   ]);
-  const q = { whatsapp: 0, sms: 0, free: 0, costPesewas: 0, balance };
+  const q = { sms: 0, free: 0, costPesewas: 0, balance };
   for (const row of rows) {
     const r = people.get(key(row.to));
     const plan = r ? route({ ...row, school }, r, env) : [];
-    const paid = plan.filter((p) => p.channel === "sms" || p.channel === "whatsapp");
-    for (const p of paid) { q[p.channel as "sms" | "whatsapp"]++; q.costPesewas += p.price; }
+    const paid = plan.filter((p) => p.channel === "sms");
+    for (const p of paid) { q.sms++; q.costPesewas += p.price; }
     if (!paid.length && plan.length) q.free++;
   }
   return { ...q, enough: balance >= q.costPesewas, after: balance - q.costPesewas };
@@ -210,7 +193,7 @@ export async function notifyMany(school: NotifySchool, rows: Row[]): Promise<Not
     let paid = false, held = false, free = false;
     for (const p of route({ ...row, school }, r, env)) {
       const id = uid();
-      const isPaid = p.channel === "sms" || p.channel === "whatsapp";
+      const isPaid = p.channel === "sms";
       const hold = isPaid && balance - p.price < floor;
       inserts.push({
         id, schoolId: school.id, messageId: row.messageId, kind: logKind, channel: p.channel, to: p.to, body: p.body,
@@ -240,7 +223,7 @@ export async function notifyMany(school: NotifySchool, rows: Row[]): Promise<Not
   const drained = await drainOutbox({ ids: inline });
   total.failed = drained.failed;
   // the state of the paid ping, for single sends that say "sent by SMS"
-  const firstPaid = inserts.find((i) => i.channel === "sms" || i.channel === "whatsapp");
+  const firstPaid = inserts.find((i) => i.channel === "sms");
   if (firstPaid?.status === "held") total.status = "held";
   else if (firstPaid) {
     const [now] = await db.select({ status: outbox.status }).from(outbox).where(eq(outbox.id, firstPaid.id));
@@ -255,13 +238,47 @@ export async function notify(opts: NotifyOpts): Promise<NotifyResult> {
 }
 
 /** The toast's tail: who was told, how, and what it cost.
- *  "3 parents told (2 WhatsApp, 1 SMS · GHS 0.22)." */
+ *  "3 parents told (3 SMS · GHS 0.15)." */
 export function sentSentence(r: NotifyResult, who = "parents") {
-  const how = [r.channels.whatsapp && `${r.channels.whatsapp} WhatsApp`, r.channels.sms && `${r.channels.sms} SMS`]
-    .filter(Boolean).join(", ");
   const out: string[] = [];
-  if (r.sent) out.push(`${r.sent} ${who} told (${how} · ${ghs(r.costPesewas)}).`);
-  if (r.held) out.push(`${r.held} not sent — not enough messaging balance. Top up under Billing.`);
+  if (r.sent) out.push(`${r.sent} ${who} told (${r.channels.sms} SMS · ${ghs(r.costPesewas)}).`);
+  if (r.held) out.push(`${r.held} SMS waiting — not enough messaging balance. They send by themselves after a top-up under Billing.`);
   if (r.free) out.push(`${r.free} reached free — ${[r.channels.push && `${r.channels.push} in the app`, r.channels.telegram && `${r.channels.telegram} on Telegram`, r.channels.email && `${r.channels.email} by email`].filter(Boolean).join(", ")}.`);
   return out.join(" ");
+}
+
+/** How long a held SMS is still worth sending once the wallet is topped up.
+ *  Older ones stay held: an absence alert from last week is noise. */
+const HELD_FRESH_DAYS = 7;
+
+/** After money comes in: charge and send the SMS that were held for an empty
+ *  wallet, oldest first, as far as the balance goes (urgent kinds may use the
+ *  overdraft, as they could when first sent). */
+export async function releaseHeld(schoolId: string): Promise<number> {
+  const since = new Date(Date.now() - HELD_FRESH_DAYS * 86400000);
+  const held = await db.select().from(outbox)
+    .where(and(eq(outbox.schoolId, schoolId), eq(outbox.plane, "school"), eq(outbox.status, "held"),
+      eq(outbox.channel, "sms"), gte(outbox.createdAt, since)))
+    .orderBy(asc(outbox.createdAt)).limit(2000);
+  if (!held.length) return 0;
+  const [prices, settings] = await Promise.all([getPrices(), getSettings()]);
+  let balance = await getBalance(schoolId);
+  const overdraft = Number(settings.overdraft_pesewas) || 0;
+  const released: string[] = [];
+  for (const r of held) {
+    const price = r.parts * prices.sms.pricePesewas;
+    const floor = r.kind === "absence" || r.kind === "emergency" ? -overdraft : 0;
+    if (balance - price < floor) continue;
+    const [won] = await db.update(outbox).set({ status: "queued", pricePesewas: price, nextTryAt: new Date() })
+      .where(and(eq(outbox.id, r.id), eq(outbox.status, "held"))).returning({ id: outbox.id });
+    if (!won) continue; // someone else released it
+    if (price > 0) await db.insert(walletLedger).values({
+      id: uid(), schoolId, kind: "charge", pesewas: -price, reference: r.id, note: r.kind,
+      pricePesewas: prices.sms.pricePesewas, channel: "sms", outboxId: r.id,
+    }).onConflictDoNothing();
+    balance -= price;
+    released.push(r.id);
+  }
+  if (released.length) await drainOutbox({ ids: released.slice(0, INLINE_SENDS) }); // the rest go with the minute worker
+  return released.length;
 }

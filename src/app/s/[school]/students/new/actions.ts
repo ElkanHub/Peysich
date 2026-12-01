@@ -10,7 +10,6 @@ import {
 import { requireSchool, getCurrentTerm } from "@/core/school-context";
 import { createSchoolLogin } from "@/core/accounts";
 import { notify } from "@/messaging/notify";
-import { setWhatsApp } from "@/messaging/channels";
 import { withFlash } from "@/lib/flash";
 import { uid } from "@/lib/utils";
 
@@ -79,7 +78,6 @@ export async function admitStudent(slug: string, draftId: string | null, f: Form
     });
     [g] = await db.select().from(guardians).where(eq(guardians.id, gid));
   }
-  if (f.get("whatsappConsent") === "on") await setWhatsApp(school.id, "guardian", g.id, parentPhone, true);
   const [hasPrimary] = await db.select({ id: studentGuardians.guardianId }).from(studentGuardians)
     .where(and(eq(studentGuardians.studentId, id), eq(studentGuardians.isPrimary, true)));
   await db.insert(studentGuardians)

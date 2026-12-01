@@ -40,7 +40,7 @@ export async function createEvent(slug: string, f: FormData) {
 /** Message to all of THIS school's guardians — a ping and/or email, chosen
  *  per send. Recipients come strictly from this school's guardian list, so a
  *  parent never hears from a school that isn't theirs. The ping goes through
- *  notify(); without provider keys it waits in the outbox as "queued". */
+ *  notify(); SMS the balance cannot cover are held and send after a top-up. */
 export async function sendBlast(slug: string, f: FormData) {
   const { school, user } = await requireModule(slug, "comms", ["admin"]);
   const body = String(f.get("body"));
@@ -50,14 +50,15 @@ export async function sendBlast(slug: string, f: FormData) {
   const gs = await db.select().from(guardians).where(eq(guardians.schoolId, school.id));
   const { sendEmailBlast } = await import("@/lib/notify");
   const { sentSentence } = await import("@/messaging/notify");
-  let sent = 0, smsNote = "";
+  let sent = 0, held = 0, smsNote = "";
   if (viaSms) {
     // the text lives in the app; each parent gets a ping with their own link —
-    // the app and Telegram free, then WhatsApp or SMS. A phone-only parent
+    // the app and Telegram free, then SMS. A phone-only parent
     // gets the whole text by SMS, signed as withSignature() previews.
     const { sendToParents } = await import("@/messaging/messages");
     const r = await sendToParents(school, { body, createdBy: user.id });
     sent = r.sent + r.free;
+    held = r.held;
     smsNote = sentSentence(r);
   }
   if (viaEmail) {
@@ -72,8 +73,16 @@ export async function sendBlast(slug: string, f: FormData) {
     if (!viaSms) sent = rows.length;
   }
   revalidatePath(`/comms`);
+  // short of balance and asked to: straight to Paystack — the held SMS send by themselves once it is paid
+  const topupGhs = Number(f.get("topupGhs") || 0);
+  if (viaSms && held > 0 && topupGhs > 0) {
+    const pay = new FormData();
+    pay.set("amount", String(topupGhs)); pay.set("back", "/comms");
+    const { startWalletTopUp } = await import("@/messaging/actions");
+    await startWalletTopUp(slug, pay);
+  }
   const at = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Accra" });
-  redirect(withFlash(`/comms`, `Sent to ${sent} parents at ${at}. ${smsNote}`.trim(), { art: "sent" }));
+  redirect(withFlash(`/comms`, `Sent to ${sent} parents at ${at}. ${smsNote}`.trim(), { art: held ? "waiting" : "sent" }));
 }
 
 /** "Remind the rest": the ping goes again to every parent who has not opened it. */

@@ -14,8 +14,8 @@ import { Badge, Card, PageHeader, btnGhostCls } from "@/ui/kit";
 import { cn } from "@/lib/utils";
 import { redirect } from "next/navigation";
 import { withFlash } from "@/lib/flash";
-import { verifyTransaction } from "@/lib/paystack";
-import { creditTopUp, getBalance, ghs as ghsMoney, topUpAmountFromReference } from "@/messaging/wallet";
+import { verifiedTransaction, verifyTransaction } from "@/lib/paystack";
+import { creditTopUp, getBalance, ghs as ghsMoney, heldCount, topUpAmountFromReference } from "@/messaging/wallet";
 import { quotePlan } from "@/core/billing";
 import { markInstallationPaid } from "@/core/installation";
 import { asCycle, CYCLE_WORDS, type Cycle } from "@/core/plan-const";
@@ -31,21 +31,27 @@ import { MessagingCard } from "./messaging-card";
 
 export default async function Billing({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ cycle?: string; topup?: string; install?: string }>;
+  searchParams: Promise<{ cycle?: string; topup?: string; install?: string; back?: string }>;
 }) {
   const { school: slug } = await params;
-  const { cycle: cycleRaw, topup, install } = await searchParams;
+  const { cycle: cycleRaw, topup, install, back: backRaw } = await searchParams;
   const cycle: Cycle = cycleRaw === "year" ? "year" : "term";
   const { school, user } = await requireSchool(slug, ["admin"]);
 
-  // back from Paystack: credit the wallet (the webhook may already have — idempotent) and say so
+  // back from Paystack: credit the wallet (the webhook may already have — idempotent) and say so.
+  // Only this school's payment, and never more than Paystack says was paid.
   if (topup && /^wal[-_]/.test(topup)) {
     const pesewas = topUpAmountFromReference(topup);
-    if (pesewas > 0 && await verifyTransaction(topup)) {
+    const back = backRaw?.startsWith("/") && !backRaw.startsWith("//") ? backRaw : "/billing";
+    const tx = pesewas > 0 ? await verifiedTransaction(topup) : null;
+    const ours = tx && (tx.fake || (tx.metadata.schoolId === school.id && tx.amount >= pesewas));
+    if (ours) {
       await creditTopUp(school.id, pesewas, topup);
-      redirect(withFlash("/billing", `${ghsMoney(pesewas)} added. Balance ${ghsMoney(await getBalance(school.id))}.`, { art: "topup-done" }));
+      const waiting = await heldCount(school.id);
+      redirect(withFlash(back, `${ghsMoney(pesewas)} added. Balance ${ghsMoney(await getBalance(school.id))}.${
+        waiting ? ` ${waiting} SMS still waiting — top up a little more to send them.` : ""}`, { art: "topup-done" }));
     }
-    redirect(withFlash("/billing", "That payment did not go through. Nothing was added.", { error: true, art: "payment-failed" }));
+    redirect(withFlash(back, "That payment did not go through. Nothing was added.", { error: true, art: "payment-failed" }));
   }
 
   // back from Paystack with the installation fee (the webhook may already have recorded it)

@@ -45,7 +45,7 @@ export async function createHomework(slug: string, f: FormData) {
     dueDate, createdBy: user.id,
   });
 
-  // tell the class's families through the one door: app, Telegram, WhatsApp or SMS
+  // tell the class's families through the one door: app, Telegram or SMS
   const [cls] = await db.select({ name: classes.name }).from(classes).where(eq(classes.id, classId));
   const className = cls?.name ?? "the class";
   const { students, studentGuardians } = await import("@/db/schema");

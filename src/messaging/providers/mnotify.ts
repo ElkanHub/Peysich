@@ -12,14 +12,16 @@ type SmsResponse = {
   };
 };
 
-export async function sendMnotify(opts: { to: string; body: string; senderId?: string }): Promise<{ providerId?: string }> {
+/** One SMS from the shared sender ID (MNOTIFY_SENDER_ID, e.g. "SchoolSpec");
+ *  the school's name is in the text itself. */
+export async function sendMnotify(opts: { to: string; body: string }): Promise<{ providerId?: string }> {
   if (!mnotifyConfigured()) throw new Error("mNotify SMS is not configured");
   const res = await fetch(`https://api.mnotify.com/api/sms/quick?key=${encodeURIComponent(process.env.MNOTIFY_API_KEY!)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       recipient: [opts.to],
-      sender: (opts.senderId?.trim() || process.env.MNOTIFY_SENDER_ID!.trim()).slice(0, 11),
+      sender: process.env.MNOTIFY_SENDER_ID!.trim().slice(0, 11),
       message: opts.body,
       is_schedule: false,
       schedule_date: "",

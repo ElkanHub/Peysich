@@ -19,3 +19,9 @@ export function smsParts(text: string): number {
   }
   return units <= 160 ? 1 : Math.ceil(units / 153);
 }
+
+/** True when every character is in the GSM alphabet (160 letters an SMS). */
+export function isGsm(text: string): boolean {
+  for (const ch of text) if (!GSM.has(ch) && !GSM_EXT.has(ch)) return false;
+  return true;
+}

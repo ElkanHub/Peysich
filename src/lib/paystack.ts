@@ -43,12 +43,21 @@ export async function initCheckout(opts: {
 }
 
 export async function verifyTransaction(reference: string): Promise<boolean> {
-  if (fakeMode) return true;
-  const res = await fetch(`https://api.paystack.co/transaction/verify/${reference}`, {
+  return !!(await verifiedTransaction(reference));
+}
+
+/** A successful transaction's amount (pesewas) and metadata, or null. Fake
+ *  mode trusts everything (`fake: true`) so local top-ups work. */
+export async function verifiedTransaction(reference: string): Promise<
+  { amount: number; metadata: Record<string, unknown>; fake: boolean } | null> {
+  if (fakeMode) return { amount: 0, metadata: {}, fake: true };
+  const res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
     headers: { Authorization: `Bearer ${KEY}` },
   });
-  const j = await res.json();
-  return j.status && j.data?.status === "success";
+  const j = await res.json().catch(() => null);
+  if (!j?.status || j.data?.status !== "success") return null;
+  const metadata = typeof j.data.metadata === "object" && j.data.metadata ? j.data.metadata : {};
+  return { amount: Number(j.data.amount) || 0, metadata, fake: false };
 }
 
 export function validWebhookSignature(body: string, signature: string | null): boolean {

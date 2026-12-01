@@ -32,12 +32,13 @@ async function audience(schoolId: string) {
 export async function parentReach(school: NotifySchool) {
   const tos = (await audience(school.id)).map((id) => ({ kind: "guardian" as const, id }));
   const [env, people, balance] = await Promise.all([routeEnv(), loadRecipients(school.id, tos), getBalance(school.id)]);
-  const reach = { whatsapp: 0, smsPing: 0, smsFull: 0, free: 0, balance, smsPrice: env.smsPrice, whatsappPrice: env.whatsappPrice };
+  // `sms` false = mNotify not set up yet: nobody is charged, the free channels still go
+  const reach = { smsPing: 0, smsFull: 0, free: 0, nobody: 0, balance, smsPrice: env.smsPrice, smsOn: env.sms };
   for (const r of people.values()) {
     const plan = route({ school, kind: "announcement_ping", vars: { title: "x" }, link: "x", fullText: "x" }, r, env);
-    if (plan.some((p) => p.channel === "whatsapp")) reach.whatsapp++;
-    else if (plan.some((p) => p.channel === "sms")) reach[r.phoneOnly ? "smsFull" : "smsPing"]++;
+    if (plan.some((p) => p.channel === "sms")) reach[r.phoneOnly ? "smsFull" : "smsPing"]++;
     else if (plan.length) reach.free++;
+    else reach.nobody++;
   }
   return reach;
 }

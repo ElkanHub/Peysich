@@ -174,7 +174,7 @@ export default async function Comms({ params }: { params: Promise<{ school: stri
                         <form action={remindRest.bind(null, slug, m.id)} className="mt-2">
                           <ConfirmButton className={btnCls}
                             title={`Remind ${rb.unread.length} parent${rb.unread.length === 1 ? "" : "s"}?`}
-                            body={`The ping goes again to everyone who has not opened it. It costs up to GHS ${((rb.unread.length * Math.max(pingReach.smsPrice, pingReach.whatsappPrice)) / 100).toFixed(2)}; your balance is GHS ${(pingReach.balance / 100).toFixed(2)}.`}
+                            body={`The ping goes again to everyone who has not opened it, free on Telegram and the app, by SMS for the rest. It costs up to GHS ${((rb.unread.length * pingReach.smsPrice) / 100).toFixed(2)}; your balance is GHS ${(pingReach.balance / 100).toFixed(2)}.`}
                             confirmLabel="Remind them">
                             Remind the rest
                           </ConfirmButton>

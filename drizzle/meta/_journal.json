@@ -267,6 +267,13 @@
       "when": 1791758163586,
       "tag": "0037_rate_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796112000000,
+      "tag": "0038_sms_only",
+      "breakpoints": true
     }
   ]
 }

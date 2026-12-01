@@ -1,20 +1,21 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  attendanceRecords, messageTemplates, outbox, platformSchedule, platformTimeline, schools, students,
+  attendanceRecords, outbox, platformSchedule, platformTimeline, schools, students,
   subscriptions, user, walletLedger,
 } from "@/db/schema";
 import { uid } from "@/lib/utils";
 import { drainOutbox, opsAlert } from "./outbox";
-import { fetchWhatsAppQuality, fetchWhatsAppTemplates, waNumber, whatsappConfigured } from "./providers/whatsapp";
-import { fill, schoolUrl, waParams, type Vars } from "./render";
-import { getSettings, setSetting } from "./settings";
+import { mnotifyConfigured } from "./providers/mnotify";
+import { fill, schoolUrl, type Vars } from "./render";
+import { getSettings } from "./settings";
+import { smsParts } from "./sms-parts";
 import { PLATFORM_TEMPLATES, type PlatformTemplate } from "./templates";
 import { getBalance, ghs, LOW_BALANCE_PESEWAS } from "./wallet";
 
 /** The platform plane (docs/MESSAGING_BUILD_PLAN.md §6): SchoolSpec to its
- *  schools. Email for what they keep, WhatsApp for what they must see today.
- *  Same outbox, no wallet. Everything sent or skipped lands on the school's
+ *  schools. Email for what they keep, an SMS to the head for what they must
+ *  see today. Same outbox, no wallet: SchoolSpec pays for these SMS. Everything sent or skipped lands on the school's
  *  timeline in the console. */
 
 type School = typeof schools.$inferSelect;
@@ -43,7 +44,7 @@ const emailHtml = (text: string, cta?: { label: string; url: string }) => `
 
 export type PlatformMessage = {
   label: string;                 // the timeline's words: "Trial ends in 3 days"
-  wa?: PlatformTemplate;
+  sms?: PlatformTemplate;         // the SMS to the head's phone
   email?: { subject: string; text: string; cta?: { label: string; url: string } };
   vars?: Vars;
 };
@@ -53,15 +54,10 @@ export async function notifyPlatform(school: School, m: PlatformMessage): Promis
   const [who, settings] = await Promise.all([owner(school.id), getSettings()]);
   const vars = { first: who.first, name: school.name, ops: settings.ops_phone, link: schoolUrl(school.slug, "/billing"), ...m.vars };
   const rows: (typeof outbox.$inferInsert)[] = [];
-  const base = { schoolId: school.id, plane: "platform", kind: m.wa ?? "platform-email", nextTryAt: new Date() };
-  if (m.wa && school.ownerPhone && whatsappConfigured()) {
-    const [ok] = await db.select().from(messageTemplates)
-      .where(and(eq(messageTemplates.name, m.wa), eq(messageTemplates.status, "APPROVED")));
-    const params = ok ? waParams(PLATFORM_TEMPLATES[m.wa], vars) : null;
-    if (params) rows.push({
-      ...base, id: uid(), channel: "whatsapp", to: waNumber(school.ownerPhone), body: fill(PLATFORM_TEMPLATES[m.wa], vars),
-      meta: { template: m.wa, params },
-    });
+  const base = { schoolId: school.id, plane: "platform", kind: m.sms ?? "platform-email", nextTryAt: new Date() };
+  if (m.sms && school.ownerPhone && mnotifyConfigured()) {
+    const body = fill(PLATFORM_TEMPLATES[m.sms], vars);
+    rows.push({ ...base, id: uid(), channel: "sms", to: school.ownerPhone, body, parts: smsParts(body), meta: {} });
   }
   if (m.email && who.email) rows.push({
     ...base, id: uid(), channel: "email", to: who.email, body: fill(m.email.text, vars),
@@ -71,9 +67,9 @@ export async function notifyPlatform(school: School, m: PlatformMessage): Promis
     await db.insert(outbox).values(rows);
     await drainOutbox({ ids: rows.map((r) => r.id) });
   }
-  const on = rows.map((r) => r.channel === "whatsapp" ? "WhatsApp" : "email");
+  const on = rows.map((r) => r.channel === "sms" ? "SMS" : "email");
   await logTimeline(school.id, on.length ? "sent" : "skipped",
-    on.length ? `${m.label} — ${on.join(" and ")}` : `${m.label} — no WhatsApp number or email to send it to`);
+    on.length ? `${m.label} — ${on.join(" and ")}` : `${m.label} — no phone number or email to send it to`);
   return on;
 }
 
@@ -136,21 +132,21 @@ export function calendarFor(s: School, sub?: typeof subscriptions.$inferSelect):
   const bill = { label: "Choose a plan", url: schoolUrl(s.slug, "/billing") };
   const arranged = s.installation === "none" ? null : "installation and training is arranged with this school";
   const out: CalEvent[] = [
-    { key: "setup_day2", due: addDays(s.createdAt, 2), label: "Day 2: offer to set up", wa: "setup_day2", opsFirst: true,
+    { key: "setup_day2", due: addDays(s.createdAt, 2), label: "Day 2: offer to set up", sms: "setup_day2", opsFirst: true,
       skipIf: (f) => arranged ?? (f.students ? "the roll is no longer empty" : null) },
-    { key: "setup_day5", due: addDays(s.createdAt, 5), label: "Day 5: first register", wa: "setup_day5", opsFirst: true,
+    { key: "setup_day5", due: addDays(s.createdAt, 5), label: "Day 5: first register", sms: "setup_day5", opsFirst: true,
       skipIf: (f) => arranged ?? (f.registers ? "a register has been saved" : null) },
     { key: "data_here_21", due: addDays(s.createdAt, 21), label: "Your data is still here", skipIf: chosen,
       email: { subject: "{{name}}'s data is still here", text: "Hello {{first}},\n{{name}}'s trial has ended, and everything you entered is safe. Choose a plan any time and carry on where you stopped.", cta: bill } },
     { key: "data_here_60", due: addDays(s.createdAt, 60), label: "Your data is still here", skipIf: chosen,
       email: { subject: "{{name}}'s data is still here", text: "Hello {{first}},\n{{name}}'s records are still safe on SchoolSpec. Choose a plan any time and carry on where you stopped.", cta: bill } },
-    { key: "deletion_10_days", due: addDays(s.createdAt, 80), label: "Data deleted in 10 days", wa: "deletion_10_days", skipIf: chosen,
+    { key: "deletion_10_days", due: addDays(s.createdAt, 80), label: "Data deleted in 10 days", sms: "deletion_10_days", skipIf: chosen,
       email: { subject: "{{name}}'s data will be deleted in 10 days", text: "Hello {{first}},\n{{name}}'s data on SchoolSpec will be deleted in 10 days unless you ask us to keep it. Reply to this email or call {{ops}}.", cta: bill } },
   ];
   if (s.trialEndsAt) out.push(
-    { key: "trial_3_days", due: addDays(s.trialEndsAt, -3), label: "Trial ends in 3 days", wa: "trial_3_days", skipIf: chosen,
+    { key: "trial_3_days", due: addDays(s.trialEndsAt, -3), label: "Trial ends in 3 days", sms: "trial_3_days", skipIf: chosen,
       email: { subject: "{{name}}'s free trial ends in 3 days", text: "Hello {{first}},\n{{name}}'s free trial on SchoolSpec ends in 3 days. Choose a plan to keep going. Nothing is deleted either way.", cta: bill } },
-    { key: "trial_ended", due: s.trialEndsAt, label: "Trial ended", wa: "trial_ended", skipIf: chosen,
+    { key: "trial_ended", due: s.trialEndsAt, label: "Trial ended", sms: "trial_ended", skipIf: chosen,
       email: { subject: "{{name}}'s trial has ended", text: "Hello {{first}},\n{{name}}'s trial has ended. Your data is safe. Choose a plan any time.", cta: bill } },
   );
   if (sub) {
@@ -160,12 +156,12 @@ export function calendarFor(s: School, sub?: typeof subscriptions.$inferSelect):
     out.push(
       { key: `renewal_7:${k}`, due: addDays(end, -7), label: "Renewal in 7 days", skipIf: unpaid,
         email: { subject: "{{name}}'s SchoolSpec plan renews in 7 days", text: `Hello {{first}},\n{{name}}'s SchoolSpec plan renews in 7 days: GHS ${amount}.`, cta: pay } },
-      { key: `renewal_tomorrow:${k}`, due: addDays(end, -1), label: "Renewal tomorrow", wa: "renewal_tomorrow", vars: { amount }, skipIf: unpaid },
+      { key: `renewal_tomorrow:${k}`, due: addDays(end, -1), label: "Renewal tomorrow", sms: "renewal_tomorrow", vars: { amount }, skipIf: unpaid },
       ...[0, 3, 7].map((n): CalEvent => ({
-        key: `payment_failed_${n}:${k}`, due: addDays(end, n), label: "Payment did not go through", wa: "payment_failed", skipIf: unpaid,
+        key: `payment_failed_${n}:${k}`, due: addDays(end, n), label: "Payment did not go through", sms: "payment_failed", skipIf: unpaid,
         email: { subject: "{{name}}'s SchoolSpec payment did not go through", text: "Hello {{first}},\nThe payment for {{name}}'s SchoolSpec plan did not go through. The school stays open for 14 days. Please try again.", cta: pay },
       })),
-      { key: `suspended:${k}`, due: addDays(end, 14), label: "Account paused", wa: "suspended", skipIf: unpaid,
+      { key: `suspended:${k}`, due: addDays(end, 14), label: "Account paused", sms: "suspended", skipIf: unpaid,
         email: { subject: "{{name}}'s SchoolSpec account is paused", text: "Hello {{first}},\n{{name}}'s SchoolSpec account is paused today because the plan is unpaid. Pay and it reopens at once. Your data is safe.", cta: pay } },
     );
   }
@@ -239,7 +235,7 @@ async function once(schoolId: string, eventKey: string, due: Date, run: () => Pr
  *  and write down everything sent or skipped. */
 export async function platformSweep() {
   const now = new Date(), today = ymd(now), yesterday = ymd(addDays(now, -1));
-  const [all, settings] = await Promise.all([db.select().from(schools), getSettings()]);
+  const all = await db.select().from(schools);
   const autoNudges = all.length > 10;
 
   for (const s of all) {
@@ -283,33 +279,16 @@ export async function platformSweep() {
         .orderBy(desc(walletLedger.createdAt)).limit(1);
       const dip = credit?.id ?? "start";
       if (balance <= 0) await fire({ key: `wallet_empty:${dip}`, due: now, label: "Messaging balance empty" }, () => notifyPlatform(s, {
-        label: "Messaging balance empty", wa: "wallet_empty",
+        label: "Messaging balance empty", sms: "wallet_empty",
         email: { subject: "{{name}}'s messaging balance is empty", text: "Hello {{first}},\n{{name}}'s messaging balance is empty, so paid pings have stopped. Notices still reach the app and Telegram. Absence alerts and emergencies still go.", cta: { label: "Top up", url: schoolUrl(s.slug, "/billing") } },
       }), null);
       else await fire({ key: `wallet_low:${dip}`, due: now, label: "Messaging balance low" }, () => notifyPlatform(s, {
-        label: "Messaging balance low", wa: "wallet_low", vars: { amount: (balance / 100).toFixed(2) },
+        label: "Messaging balance low", sms: "wallet_low", vars: { amount: (balance / 100).toFixed(2) },
       }), null);
     }
   }
 
-  await syncWhatsApp(settings.wa_number_school, settings.wa_quality);
   await digest(all, addDays(now, -1));
-}
-
-/** Meta's verdict on every template, and the number's quality rating. */
-export async function syncWhatsApp(phoneNumberId: string, lastQuality: string) {
-  try {
-    const rows = await fetchWhatsAppTemplates();
-    for (const t of rows) await db.insert(messageTemplates).values({ ...t, syncedAt: new Date() })
-      .onConflictDoUpdate({ target: messageTemplates.name, set: { status: t.status, category: t.category, syncedAt: new Date() } });
-    const q = await fetchWhatsAppQuality(phoneNumberId);
-    if (q && q !== lastQuality) {
-      await setSetting("wa_quality", q);
-      const rank = ["GREEN", "YELLOW", "RED"];
-      if (lastQuality && rank.indexOf(q) > rank.indexOf(lastQuality)) await opsAlert(`Meta quality rating dropped: ${lastQuality} → ${q}.`);
-    }
-    return rows.length;
-  } catch { return 0; }
 }
 
 /** The 7:00 digest on the ops bot. */

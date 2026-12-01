@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { outbox, schools, walletLedger } from "@/db/schema";
 import { requireConsole } from "@/core/console";
 import { lastMonths, monthLabel } from "@/core/finance";
-import { mnotifyBalance } from "@/messaging/providers/mnotify";
+import { checkSmsCreditNow } from "@/messaging/actions";
+import { coverage } from "@/messaging/provider-watch";
 import { getSettings } from "@/messaging/settings";
 import { getPrices, ghs, type Channel } from "@/messaging/wallet";
 import { Columns, PILLAR, SegBar, TrendLine } from "@/modules/analytics/charts";
@@ -13,7 +14,7 @@ import { FilterSelect, Pagination, SearchBox } from "@/ui/list-controls";
 
 export const dynamic = "force-dynamic";
 const PER = 50;
-const CHANNEL_WORDS: Record<string, string> = { sms: "SMS", whatsapp: "WhatsApp", telegram: "Telegram", push: "App", email: "Email" };
+const CHANNEL_WORDS: Record<string, string> = { sms: "SMS", telegram: "Telegram", push: "App", email: "Email" };
 const CHANNEL_COLORS: Record<string, string> = { sms: "#A33268", whatsapp: "#0B7A50", telegram: "#0084B8", push: "#6455CC", email: "#A8690A" };
 const STATUS_TONE: Record<string, "success" | "warning" | "danger" | "default"> = { sent: "success", delivered: "success", read: "success", queued: "default", sending: "default", held: "warning", failed: "danger" };
 /** A number or chat id with its middle hidden: enough to recognise, never to dial. */
@@ -30,7 +31,7 @@ export default async function Messaging({ searchParams }: {
   const allSchools = await db.select({ id: schools.id, name: schools.name }).from(schools).orderBy(schools.name);
   return (
     <div className="space-y-6">
-      <PageHeader title="Messaging" sub="Every WhatsApp, SMS, Telegram, app and email message the platform sends: volume, delivery, cost and margin" />
+      <PageHeader title="Messaging" sub="Every SMS, Telegram, app and email message the platform sends: volume, delivery, cost and margin" />
       <Tabs active={tab} tabs={[
         { key: "overview", label: "Overview", href: "/platform/messaging" },
         { key: "log", label: "Log", href: "/platform/messaging?tab=log" },
@@ -44,7 +45,7 @@ async function Overview({ allSchools }: { allSchools: { id: string; name: string
   const months = lastMonths(6);
   const monthStart = new Date(months.at(-1)! + "-01T00:00:00Z");
   const since = new Date(months[0] + "-01T00:00:00Z");
-  const [rows, byMonth, topups, prices, settings, smsLeft] = await Promise.all([
+  const [rows, byMonth, topups, prices, settings] = await Promise.all([
     db.select({
       schoolId: outbox.schoolId, channel: outbox.channel, status: outbox.status, kind: outbox.kind,
       n: sql<number>`count(*)`, parts: sql<number>`coalesce(sum(${outbox.parts}), 0)`, charged: sql<number>`coalesce(sum(${outbox.pricePesewas}), 0)`,
@@ -55,7 +56,7 @@ async function Overview({ allSchools }: { allSchools: { id: string; name: string
     }).from(outbox).where(gte(outbox.createdAt, since)).groupBy(sql`to_char(${outbox.createdAt}, 'YYYY-MM')`, outbox.channel, outbox.status),
     db.select({ n: sql<number>`coalesce(sum(${walletLedger.pesewas}),0)`, c: sql<number>`count(*)` }).from(walletLedger)
       .where(and(gte(walletLedger.createdAt, monthStart), sql`${walletLedger.kind} in ('topup','manual')`, sql`${walletLedger.pesewas} > 0`)),
-    getPrices(), getSettings(), mnotifyBalance(),
+    getPrices(), getSettings(),
   ]);
   const cost = (channel: string, n: number, parts: number) => (channel === "sms" ? parts : n) * (prices[channel as Channel]?.costPesewas ?? 0);
   const name = new Map(allSchools.map((s) => [s.id, s.name]));
@@ -86,6 +87,7 @@ async function Overview({ allSchools }: { allSchools: { id: string; name: string
 
   return (
     <>
+      <SmsCoverage />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Sent this month" value={all.toLocaleString()} hint={`${arrived.toLocaleString()} arrived · ${all ? Math.round((arrived / Math.max(1, all - held)) * 100) : 0}% of those sent`} />
         <Stat label="Failed · held" value={`${failed} · ${held}`} tone={failed ? "danger" : held ? "warning" : "default"} hint="failed at the provider · held for an empty wallet" />
@@ -128,10 +130,9 @@ async function Overview({ allSchools }: { allSchools: { id: string; name: string
         <Card>
           <h2 className="font-semibold">Providers</h2>
           <ul className="mt-2 space-y-1 text-sm">
-            <li>mNotify SMS credits left: <b data-nums="">{smsLeft ?? "not connected"}</b></li>
+            <li>SMS: mNotify, sender <b>{process.env.MNOTIFY_SENDER_ID || "not set"}</b> · {prices.sms.pricePesewas}p a part to schools, {prices.sms.costPesewas}p cost · <Link href="/platform/settings" className="text-primary">change</Link></li>
+            <li>Paystack fee added to top-ups: <b>{(Number(settings.paystack_fee_bps) / 100).toFixed(2)}%</b></li>
             <li>Resend emails this month: <b data-nums="">{rows.filter((r) => r.channel === "email").reduce((a, r) => a + Number(r.n), 0)}</b> of 3,000 on the free plan</li>
-            <li>Meta quality rating: <b>{settings.wa_quality || "not read yet"}</b> · {settings.wa_daily_cap} WhatsApp recipients a day</li>
-            <li>Prices: WhatsApp {prices.whatsapp.pricePesewas}p · SMS {prices.sms.pricePesewas}p a part · <Link href="/platform/settings" className="text-primary">change</Link></li>
           </ul>
         </Card>
       </div>
@@ -207,5 +208,55 @@ async function Log({ sp, allSchools }: { sp: Record<string, string | undefined>;
       <Pagination page={page} count={Number(n)} perPage={PER} />
       <p className="text-[12.5px] text-faint">The log shows what was sent and whether it arrived, never the text. Numbers are hidden in the middle.</p>
     </>
+  );
+}
+
+/** Is the one mNotify account covering what every school has prepaid?
+ *  mNotify cannot top itself up; this is the check that it never runs dry
+ *  unnoticed (src/messaging/provider-watch.ts rings the operator too). */
+async function SmsCoverage() {
+  const c = await coverage();
+  const short = (c.spare != null && c.spare < c.threshold) || (c.daysLeft != null && c.daysLeft < 3);
+  const tone = !c.configured || c.credit == null ? "warning" : short ? "danger" : "success";
+  const top = c.schools.filter((s) => s.balance !== 0 || s.used30 > 0).slice(0, 12);
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">SMS provider · mNotify</h2>
+          <p className="text-[13px] text-muted-foreground">
+            {!c.configured ? "Not connected: set MNOTIFY_API_KEY and MNOTIFY_SENDER_ID in Vercel. Until then no SMS is written or charged."
+              : c.checkedAt ? `Checked ${c.checkedAt.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Accra" })} · hourly by the minute worker`
+                : "Not checked yet."}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge tone={tone}>{!c.configured ? "Not connected" : c.credit == null ? "Unknown" : short ? "Top up mNotify" : "Covered"}</Badge>
+          {c.configured && <form action={checkSmsCreditNow}><button className={btnGhostCls + " h-8 text-[13px]"}>Check now</button></form>}
+        </div>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Stat label="mNotify credit" value={c.credit == null ? "—" : `${c.credit.toLocaleString()} SMS`} />
+        <Stat label="Schools have prepaid" value={`${c.prepaid.toLocaleString()} SMS`} hint={`${c.schools.filter((s) => s.sms > 0).length} schools with balance`} />
+        <Stat label="Spare" value={c.spare == null ? "—" : `${c.spare >= 0 ? "+" : ""}${c.spare.toLocaleString()} SMS`}
+          tone={c.spare == null ? "default" : c.spare < c.threshold ? "danger" : "success"} hint={`alert below +${c.threshold.toLocaleString()}`} />
+        <Stat label="Lasts" value={c.daysLeft == null ? "—" : `${c.daysLeft} days`} hint={`at ${c.perDay.toLocaleString()} SMS a day`} />
+        <Stat label="Waiting for credit" value={c.waiting.toLocaleString()} tone={c.waiting ? "danger" : "default"} hint="send by themselves after a top-up" />
+      </div>
+      {top.length > 0 && (
+        <div className="mt-4">
+          <DataTable head={["School", "Balance", "SMS left", "SMS sent, 30 days"]}>
+            {top.map((s) => (
+              <Tr key={s.id}>
+                <Td className="font-medium"><Link href={`/platform/schools/${s.id}`}>{s.name}</Link></Td>
+                <Td data-nums="" className={s.balance <= 0 ? "text-danger" : ""}>{ghs(s.balance)}</Td>
+                <Td data-nums="">{s.sms.toLocaleString()}</Td>
+                <Td data-nums="">{s.used30.toLocaleString()}</Td>
+              </Tr>
+            ))}
+          </DataTable>
+        </div>
+      )}
+    </Card>
   );
 }

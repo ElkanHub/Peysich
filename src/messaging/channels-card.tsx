@@ -1,13 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { contactChannels } from "@/db/schema";
-import { Card, Field, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
+import { Card, StateArt, btnCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
-import { saveChannels, unlinkTelegram } from "./contacts";
+import { unlinkTelegram } from "./contacts";
 import { telegramLink } from "./providers/telegram";
 
-/** WhatsApp and Telegram for one guardian or staff member — on their record
- *  (the office) and under My account (the person). `mine` changes the words. */
+/** Telegram for one guardian or staff member — on their record (the office)
+ *  and under My account (the person). Every message that reaches someone on
+ *  Telegram or the app is free; the rest go by SMS. `mine` changes the words. */
 export async function ChannelsCard({ slug, ownerKind, ownerId, back, mine }: {
   slug: string; ownerKind: "guardian" | "staff"; ownerId: string; back: string; mine?: boolean;
 }) {
@@ -18,19 +19,17 @@ export async function ChannelsCard({ slug, ownerKind, ownerId, back, mine }: {
   ]);
   return (
     <Card>
-      <h2 className="font-semibold">{mine ? "How the school messages me" : "WhatsApp and Telegram"}</h2>
-      <form action={saveChannels.bind(null, slug, ownerKind, ownerId, back)} className="mt-3 space-y-2.5">
-        <Field label="WhatsApp number" optional>
-          <input name="whatsapp" type="tel" inputMode="tel" defaultValue={c?.whatsapp ? `+${c.whatsapp}` : ""}
-            placeholder="024 000 0000" className={inputCls} />
-        </Field>
-        <label className="flex items-start gap-2 text-[15px]">
-          <input type="checkbox" name="whatsappConsent" defaultChecked={c?.whatsappConsent} className="mt-1" />
-          <span>{mine ? "I agree" : "Agrees"} to receive school messages on WhatsApp.</span>
-        </label>
-        <SubmitButton className={btnGhostCls + " w-full"} pendingText="Saving…">Save WhatsApp</SubmitButton>
-      </form>
-      <div className="mt-4 border-t border-border pt-3">
+      <div className="flex items-center gap-3">
+        <StateArt name="reach-free" width={84} />
+        <div>
+          <h2 className="font-semibold">{mine ? "Get school messages free" : "Free messages on Telegram"}</h2>
+          <p className="text-[14px] text-muted-foreground">
+            {mine ? "Linked to Telegram or the app, messages reach you free. Otherwise they come by SMS."
+              : "Linked to Telegram, every message reaches them free instead of by SMS."}
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 border-t border-border pt-3">
         {c?.telegramChatId ? (
           <form action={unlinkTelegram.bind(null, slug, ownerKind, ownerId, back)} className="flex items-center justify-between gap-3 text-[15px]">
             <span><b className="text-success">Telegram is linked.</b> Messages come there free.</span>
