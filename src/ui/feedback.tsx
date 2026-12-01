@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { CheckCircle2, AlertTriangle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { StateArt, type StateName } from "./kit";
 
 /* ── Action feedback kit ────────────────────────────────────────────────────
    Every action the user takes must answer three questions without them
@@ -30,7 +31,7 @@ const FLASH_TEXT: Record<string, { tone: "success" | "error"; text: string }> = 
   error: { tone: "error", text: "That didn’t go through — nothing was saved. Please try again." },
 };
 
-type Msg = { tone: "success" | "error"; text: string; undo?: string };
+type Msg = { tone: "success" | "error"; text: string; undo?: string; art: StateName };
 
 /** Toast driven by a ?flash= URL param set by server actions on redirect
  *  (see lib/flash.ts). A legacy key, or a sentence — "!" prefix = error.
@@ -48,11 +49,13 @@ export function Flash() {
       if (!code) return;
       const undo = p.get("undo") ?? undefined;
       const known = FLASH_TEXT[code] ?? FLASH_TEXT[code.split(":")[0]];
-      setMsg(known ? { ...known, undo } : code.startsWith("!")
-        ? { tone: "error", text: code.slice(1), undo }
-        : { tone: "success", text: code, undo });
+      const m = known ? { ...known } : code.startsWith("!")
+        ? { tone: "error" as const, text: code.slice(1) }
+        : { tone: "success" as const, text: code };
+      const art = (p.get("art") as StateName | null) ?? (m.tone === "error" ? "error" : "saved");
+      setMsg({ ...m, undo, art });
       setUndone(false);
-      p.delete("flash"); p.delete("undo");
+      p.delete("flash"); p.delete("undo"); p.delete("art");
       const q = p.toString();
       window.history.replaceState(null, "", window.location.pathname + (q ? `?${q}` : ""));
     };
@@ -71,10 +74,9 @@ export function Flash() {
   if (!msg) return null;
   return (
     <div aria-live="polite" role="status"
-      className="fixed bottom-20 left-1/2 z-50 flex w-[calc(100%-32px)] max-w-[520px] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground px-4 py-3 text-[15px] font-medium leading-snug text-background shadow-[var(--shadow-lg)] lg:bottom-6 lg:left-auto lg:right-6 lg:w-auto lg:translate-x-0">
-      {msg.tone === "success"
-        ? <CheckCircle2 size={20} className="shrink-0 text-[#5fcfa2]" />
-        : <AlertTriangle size={20} className="shrink-0 text-[#f2a6a2]" />}
+      className="fixed bottom-20 left-1/2 z-50 flex w-[calc(100%-32px)] max-w-[520px] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground py-2 pl-2 pr-4 text-[15px] font-medium leading-snug text-background shadow-[var(--shadow-lg)] lg:bottom-6 lg:left-auto lg:right-6 lg:w-auto lg:translate-x-0">
+      {/* the toast is dark in light mode and light in dark mode: inverted art */}
+      <StateArt name={undone ? "saved" : msg.art} width={60} inverted />
       <span className="flex-1">{undone ? "Undone." : msg.text}</span>
       {msg.undo && !undone && (
         <form method="post" action={msg.undo}

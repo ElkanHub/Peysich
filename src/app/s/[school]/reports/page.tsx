@@ -62,7 +62,7 @@ export default async function Reports({ params, searchParams }: {
   const { school } = await requireModule(slug, "assessment", ["admin"]);
   const current = await getCurrentTerm(school.id);
   if (!current) return <div><PageHeader title="Report cards" sub="No current term" />
-    <Empty title="Set up your academic year first" hint="Settings → Academic year & terms." /></div>;
+    <Empty state="welcome" title="Set up your academic year first" hint="Settings → Academic year & terms." /></div>;
   // any term, any year — records stay findable long after a term closes
   const [allTerms, yrs] = await Promise.all([
     db.select().from(terms).where(eq(terms.schoolId, school.id)),

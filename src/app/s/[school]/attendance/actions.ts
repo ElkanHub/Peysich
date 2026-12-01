@@ -120,7 +120,7 @@ export async function remindClassTeacher(slug: string, classId: string, f?: Form
   });
   revalidatePath(`/attendance/${classId}`);
   revalidatePath(`/attendance`);
-  redirect(withFlash(back, `Reminder sent to ${first}.`));
+  redirect(withFlash(back, `Reminder sent to ${first}.`, { art: "sent" }));
 }
 
 /** All attendance nudges sent today, latest per class — powers the

@@ -79,7 +79,7 @@ export default async function Assessment({ params, searchParams }: {
 
   /* ── ADMIN ── */
   if (!term) return <div><PageHeader title="Scores" sub="No current term" />
-    <Empty title="Set up your academic year first" hint="Settings → Academic year & terms." /></div>;
+    <Empty state="welcome" title="Set up your academic year first" hint="Settings → Academic year & terms." /></div>;
 
   const view = sp.view === "subjects" ? "subjects" : "students";
   const testClasses = S.classes.filter((c) => !preschool.has(c.levelId)).sort(byLevel);

@@ -43,18 +43,18 @@ export default async function Billing({ params, searchParams }: {
     const pesewas = topUpAmountFromReference(topup);
     if (pesewas > 0 && await verifyTransaction(topup)) {
       await creditTopUp(school.id, pesewas, topup);
-      redirect(withFlash("/billing", `${ghsMoney(pesewas)} added. Balance ${ghsMoney(await getBalance(school.id))}.`));
+      redirect(withFlash("/billing", `${ghsMoney(pesewas)} added. Balance ${ghsMoney(await getBalance(school.id))}.`, { art: "topup-done" }));
     }
-    redirect(withFlash("/billing", "That payment did not go through. Nothing was added.", { error: true }));
+    redirect(withFlash("/billing", "That payment did not go through. Nothing was added.", { error: true, art: "payment-failed" }));
   }
 
   // back from Paystack with the installation fee (the webhook may already have recorded it)
   if (install?.startsWith("ins_")) {
     if (await verifyTransaction(install)) {
       await markInstallationPaid(school.id, "Paystack");
-      redirect(withFlash("/billing", "Installation and training paid. We will call you to agree the day."));
+      redirect(withFlash("/billing", "Installation and training paid. We will call you to agree the day.", { art: "paid" }));
     }
-    redirect(withFlash("/billing", "That payment did not go through. Nothing was charged.", { error: true }));
+    redirect(withFlash("/billing", "That payment did not go through. Nothing was charged.", { error: true, art: "payment-failed" }));
   }
 
   const [visiblePlans, [latestSub], [{ n: activeStudents }]] = await Promise.all([

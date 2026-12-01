@@ -183,7 +183,7 @@ export async function sendBroadcast(f: FormData) {
   }
   await audit(u.id, "broadcast.send", null, { title, kind, roles, reached: targets.length });
   revalidatePath("/platform/broadcast");
-  redirect(withFlash("/platform/broadcast", kind === "promo" ? `Promo is live for ${targets.length} schools.` : `Notice sent to ${targets.length} schools.`));
+  redirect(withFlash("/platform/broadcast", kind === "promo" ? `Promo is live for ${targets.length} schools.` : `Notice sent to ${targets.length} schools.`, { art: "sent" }));
 }
 
 /** The promos a person should see now: running, for their role, in their school. */

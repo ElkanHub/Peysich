@@ -157,7 +157,7 @@ export default async function RecordBook({ params, searchParams }: {
     getHolidayMap(school.id),
     getCurrentTerm(school.id),
   ]);
-  if (!allTerms.length) return <Empty title="No academic year yet" hint="Set up your year and term dates in Settings first." />;
+  if (!allTerms.length) return <Empty state="welcome" title="No academic year yet" hint="Set up your year and term dates in Settings first." />;
   const term = allTerms.find((x) => x.id === t) ?? allTerms.find((x) => x.id === current?.id) ?? allTerms[0];
   const yearName = new Map(yrs.map((y) => [y.id, y.name]));
   const color = school.branding.primaryColor || "#5E1D3E";
