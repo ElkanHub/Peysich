@@ -73,7 +73,7 @@ export async function sendBlast(slug: string, f: FormData) {
   }
   revalidatePath(`/comms`);
   const at = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Accra" });
-  redirect(withFlash(`/comms`, `Sent to ${sent} parents at ${at}. ${smsNote}`.trim()));
+  redirect(withFlash(`/comms`, `Sent to ${sent} parents at ${at}. ${smsNote}`.trim(), { art: "sent" }));
 }
 
 /** "Remind the rest": the ping goes again to every parent who has not opened it. */

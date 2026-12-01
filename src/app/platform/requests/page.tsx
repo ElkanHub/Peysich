@@ -6,7 +6,6 @@ import { MODULE_LABELS, SIZE_BANDS, ghsPlan } from "@/core/plan-const";
 import { Badge, Card, Empty, PageHeader, inputCls, btnCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import { approveCustomRequest, setRequestStatus } from "../plan-admin-actions";
-import { Inbox } from "lucide-react";
 
 /* ── Plan requests inbox ────────────────────────────────────────────────────
    Two streams land here: custom-plan asks (from schools' Billing pages and
@@ -46,7 +45,7 @@ export default async function PlatformRequests() {
       <h2 className="font-semibold">Custom plan asks</h2>
       <div className="mt-3 grid gap-4">
         {customs.length === 0 && (
-          <Empty icon={<Inbox size={22} />} title="No custom asks yet"
+          <Empty state="empty-inbox" title="No custom asks yet"
             hint="When a school ticks features in the plan builder — in their Billing page or on the website — the request lands here with their estimate and phone number." />
         )}
         {customs.map((r) => {

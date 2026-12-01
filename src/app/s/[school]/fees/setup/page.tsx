@@ -22,11 +22,11 @@ export default async function FeesSetup({ params }: { params: Promise<{ school: 
   const { school: slug } = await params;
   const { school, user } = await requireModule(slug, "fees", ["admin"]);
   if (!(await canFeeAction(school.id, user.id, user.role, "catalog"))) {
-    return <Empty title="Fee amounts access needed"
+    return <Empty state="no-access" title="Fee amounts access needed"
       hint="Your access doesn't cover the fee amounts — ask a full admin under Settings → Team & access." />;
   }
   const term = await getCurrentTerm(school.id);
-  if (!term) return <Empty title="No academic year yet" hint="Set up your year and terms in Settings first." />;
+  if (!term) return <Empty state="welcome" title="No academic year yet" hint="Set up your year and terms in Settings first." />;
   const cfg = getFeesConfig(school.settings);
 
   const [types, items, schols, lvs, allTerms, yrs] = await Promise.all([

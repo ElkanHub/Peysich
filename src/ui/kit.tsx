@@ -247,15 +247,55 @@ export function Banner({ tone = "brand", children, action, className }: {
   );
 }
 
+/** The state pictures (docs/STATE_IMAGES.md): one quiet 3D object per state,
+ *  a light and a dark render in public/spot/state-<name>[-dark].webp. */
+export type StateName =
+  | "sent" | "topup-done" | "balance-low" | "waiting" | "payment-failed" | "empty-inbox"
+  | "reach-free" | "saved" | "error" | "not-found" | "no-access" | "working"
+  | "archived" | "welcome" | "paid" | "maintenance";
+
+/** A state picture that melts into whatever it sits on: the light render
+ *  multiplies (its white becomes the surface), the dark one lightens (its
+ *  near-black becomes the surface). `inverted` is for surfaces that are dark
+ *  in light mode and light in dark mode (the toast). */
+export function StateArt({ name, width = 240, className, inverted = false }: {
+  name: StateName; width?: number; className?: string; inverted?: boolean;
+}) {
+  const h = Math.round(width * 2 / 3);
+  const common = { "aria-hidden": true, width, height: h, loading: "lazy" as const, decoding: "async" as const };
+  const light = cn("object-contain mix-blend-multiply", inverted ? "hidden dark:block" : "dark:hidden");
+  const dark = cn("object-contain mix-blend-lighten", inverted ? "dark:hidden" : "hidden dark:block");
+  return (
+    <span className={cn("inline-block shrink-0", className)} style={{ width, height: h }}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- static decorative art */}
+      <img src={`/spot/state-${name}.webp`} alt="" {...common} className={cn("h-full w-full", light)} />
+      {/* eslint-disable-next-line @next/next/no-img-element -- static decorative art */}
+      <img src={`/spot/state-${name}-dark.webp`} alt="" {...common} className={cn("h-full w-full", dark)} />
+    </span>
+  );
+}
+
 /** An empty screen is a fork: it either teaches or it loses someone. A
- *  risograph picture (public/spot/empty-*.webp) on kraft, one line of why
- *  this screen will matter, and the action — never bare "no data". Without
- *  `art` it is the quieter dashed outline. */
-export function Empty({ title, hint, action, icon, art }: {
+ *  picture, one line of why this screen will matter, and the action — never
+ *  bare "no data". `state` is a 3D state picture on the card; `art` a
+ *  risograph picture (public/spot/empty-*.webp) on kraft; with neither it is
+ *  the quieter dashed outline. */
+export function Empty({ title, hint, action, icon, art, state }: {
   title: string; hint?: string; action?: React.ReactNode; icon?: React.ReactNode;
   /** a file under public/spot, e.g. "empty-students" */
   art?: string;
+  state?: StateName;
 }) {
+  if (state) {
+    return (
+      <div className="rounded-lg border border-border bg-card px-6 pb-7 pt-4 text-center shadow-[var(--shadow-sm)]">
+        <StateArt name={state} className="mx-auto mb-2" />
+        <p className="text-[17px] font-semibold">{title}</p>
+        {hint && <p className="mx-auto mt-1.5 max-w-sm text-[14px] text-muted-foreground">{hint}</p>}
+        {action && <div className="mt-4 flex justify-center gap-2">{action}</div>}
+      </div>
+    );
+  }
   if (art) {
     return (
       <div className="rounded-lg bg-kraft px-6 py-7 text-center text-on-kraft shadow-[var(--shadow-sm)]">

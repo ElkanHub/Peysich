@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { outbox } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { getBalance, ghs, ledgerRows } from "@/messaging/wallet";
-import { Card, PageHeader } from "@/ui/kit";
+import { Card, PageHeader, StateArt } from "@/ui/kit";
 import { cn } from "@/lib/utils";
 
 const when = (d: Date) => d.toLocaleString("en-GB", {
@@ -39,7 +39,12 @@ export default async function MessagingHistory({ params }: { params: Promise<{ s
 
       <Card className="mb-6">
         <h2 className="font-semibold">Money in</h2>
-        {money.length === 0 && <p className="mt-2 text-[15px] text-muted-foreground">No top-ups yet.</p>}
+        {money.length === 0 && (
+          <div className="flex items-center gap-3 py-2">
+            <StateArt name="topup-done" width={96} />
+            <p className="text-[15px] text-muted-foreground">No top-ups yet. Top up from Billing and it shows here.</p>
+          </div>
+        )}
         <ul className="mt-2 divide-y divide-border text-[15px]">
           {money.map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-3 py-2">
@@ -58,7 +63,12 @@ export default async function MessagingHistory({ params }: { params: Promise<{ s
       <Card>
         <h2 className="font-semibold">Every message</h2>
         <p className="mt-1 text-[13px] text-muted-foreground">Latest 300. Price is what left the balance; Telegram, email and app notifications are free.</p>
-        {sends.length === 0 && <p className="mt-2 text-[15px] text-muted-foreground">Nothing sent yet.</p>}
+        {sends.length === 0 && (
+          <div className="flex items-center gap-3 py-2">
+            <StateArt name="empty-inbox" width={96} />
+            <p className="text-[15px] text-muted-foreground">Nothing sent yet. Absence alerts, bills and texts to parents appear here.</p>
+          </div>
+        )}
         <div className="overflow-x-auto"><table className="mt-2 w-full min-w-[640px] text-[14px]">
           <thead>
             <tr className="text-left font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">

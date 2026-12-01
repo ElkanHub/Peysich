@@ -5,7 +5,7 @@ import { startWalletTopUp } from "@/messaging/actions";
 import {
   ensureStartingCredit, getBalance, getPrices, ghs, MIN_TOPUP_PESEWAS, TOPUP_PRESETS_GHS, usageSince,
 } from "@/messaging/wallet";
-import { Card, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
+import { Card, StateArt, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
 import { cn } from "@/lib/utils";
 
 const KIND_WORDS: Record<string, string> = {
@@ -41,6 +41,17 @@ export async function MessagingCard({ slug, schoolId }: { slug: string; schoolId
           <p className="text-muted-foreground">Telegram and the app: free</p>
         </div>
       </div>
+
+      {(low || use.held > 0) && (
+        <div className={cn("mt-4 flex items-center gap-3 rounded-lg p-2 pr-4", balance <= 0 ? "bg-danger-soft" : "bg-warning-soft")}>
+          <span className="shrink-0 rounded-md bg-card"><StateArt name={use.held > 0 ? "waiting" : "balance-low"} width={84} /></span>
+          <p className={cn("text-[15px]", balance <= 0 ? "text-danger" : "text-warning")}>
+            {use.held > 0
+              ? <><b>{use.held} message{use.held === 1 ? " was" : "s were"} not sent</b> this term because the balance was empty. Top up below so the next ones go.</>
+              : <><b>Balance is running low.</b> Top up so absence alerts and bills keep going out by SMS.</>}
+          </p>
+        </div>
+      )}
 
       <form action={startWalletTopUp.bind(null, slug)} className="mt-5 rounded-lg bg-muted/60 p-4">
         <p className="text-[16px] font-semibold">Top up</p>

@@ -263,7 +263,7 @@ export async function recordPayment(slug: string, invoiceId: string, f: FormData
   redirect(withFlash(`/fees/receipt/${r.paymentId}`,
     `Payment of ${ghs(amount)} saved. ${!texted ? "No phone on file, so no receipt SMS."
       : texted.held ? `Receipt SMS to ${texted.name} not sent — not enough messaging balance. Top up under Billing.`
-        : `Receipt SMS sent to ${texted.name}.`}`));
+        : `Receipt SMS sent to ${texted.name}.`}`, { art: "paid" }));
 }
 
 export async function voidPayment(slug: string, paymentId: string) {

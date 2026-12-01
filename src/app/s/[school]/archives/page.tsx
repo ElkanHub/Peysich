@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Archive } from "lucide-react";
 import { requireSchool } from "@/core/school-context";
 import { listTerms, fmtDay } from "@/core/terms";
 import { Badge, Card, Empty, PageHeader } from "@/ui/kit";
@@ -24,7 +23,7 @@ export default async function Archives({ params }: { params: Promise<{ school: s
     <div className="max-w-4xl">
       <PageHeader title="Archives" sub="Every closed term, everything it produced — registers, scores, report cards, bills, receipts, messages, the lot — kept as it was. Read only; fees still owed can still be paid." />
       {!years.length && (
-        <Empty icon={<Archive size={22} />} title="Nothing archived yet"
+        <Empty state="archived" title="Nothing archived yet"
           hint="A term appears here the day it is closed from Home. The current term never does." />
       )}
       {years.map((y) => {

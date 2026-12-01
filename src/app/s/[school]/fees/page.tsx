@@ -34,7 +34,7 @@ export default async function Fees({ params, searchParams }: {
   const { school, user } = await requireModule(slug, "fees");
   const term = await getViewingTerm(school.id, sp.t);
   const cfg = getFeesConfig(school.settings);
-  if (!term) return <Empty title="No academic year yet" hint="Set up your year and terms in Settings first." />;
+  if (!term) return <Empty state="welcome" title="No academic year yet" hint="Set up your year and terms in Settings first." />;
   const today = new Date().toISOString().slice(0, 10);
 
   // ═══ parent: the fee stub — everything about their children's money ═══
@@ -528,7 +528,7 @@ export default async function Fees({ params, searchParams }: {
           </div>
         </Card>
       </> : (
-        <Empty title="Nobody is past the due date"
+        <Empty state="paid" title="Nobody is past the due date"
           hint="When a bill passes its due date the child appears here, one tap from an SMS to the parent. Due dates come from Fee amounts & settings." />
       ))}
     </div>

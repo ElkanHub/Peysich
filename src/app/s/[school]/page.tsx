@@ -48,7 +48,7 @@ async function remindScoreTeacher(slug: string, f: FormData) {
     school, to: { kind: "staff", id: t.id }, kind: "staff_nudge_scores", vars,
     url: `/assessment/${classId}/${subjectId}`, link: schoolUrl(slug, `/assessment/${classId}/${subjectId}`),
   });
-  redirect(withFlash("/", `Reminder sent to ${t.name}.`));
+  redirect(withFlash("/", `Reminder sent to ${t.name}.`, { art: "sent" }));
 }
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;

@@ -50,7 +50,7 @@ export async function recordInstallationPaid(schoolId: string) {
   const u = await requirePlatformAdmin();
   const ok = await markInstallationPaid(schoolId, "recorded in the console", u.name);
   revalidatePath(back(schoolId));
-  redirect(withFlash(back(schoolId), ok ? "Payment recorded. The school gets a receipt by email." : "Already paid or done.", { error: !ok }));
+  redirect(withFlash(back(schoolId), ok ? "Payment recorded. The school gets a receipt by email." : "Already paid or done.", { error: !ok, art: ok ? "paid" : "error" }));
 }
 
 /** The box: installation and training are done. From here the school's own
