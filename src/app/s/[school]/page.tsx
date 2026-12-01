@@ -567,7 +567,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Tile href="/students/new" label="Add a student" hint="Admission in two minutes" spot="spot-add-student" tone="brand" />
         <Tile href="/attendance" label="Mark attendance" hint={`${markedCount} of ${allCls.length} registers in`} spot="spot-register" tone="success" />
-        <Tile href="/comms" label="Message parents" hint="Notice, SMS or WhatsApp" spot="spot-megaphone" tone="warning" />
+        <Tile href="/comms" label="Message parents" hint="Notice or SMS" spot="spot-megaphone" tone="warning" />
         <Tile href="/fees" label="Take a payment" hint="Cash, MoMo or bank" spot="spot-receipt" tone="soft" />
         <Tile href="/assessment/matrix" label="Check scores" hint={missing.length ? `${missing.length} sheet${missing.length === 1 ? "" : "s"} missing` : "Every sheet is in"} spot="spot-report-card" tone="danger" className="max-sm:col-span-2" />
       </div>

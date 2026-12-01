@@ -26,12 +26,12 @@ export async function sendEmail(
  *  text goes as given, priced and charged to the wallet like everything else.
  *  New code calls notify() with a real kind. Returns the old status string. */
 export async function sendSms(opts: {
-  schoolId: string; to: string; body: string; kind: string; senderId?: string;
+  schoolId: string; to: string; body: string; kind: string;
 }) {
   const { notify } = await import("@/messaging/notify");
   const r = await notify({
     school: { id: opts.schoolId, name: "" }, to: { kind: "phone", phone: opts.to },
-    kind: "custom", vars: { text: opts.body }, senderId: opts.senderId, logKind: opts.kind,
+    kind: "custom", vars: { text: opts.body }, logKind: opts.kind,
   });
   return r.status;
 }

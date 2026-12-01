@@ -4,18 +4,17 @@ import { outbox, walletLedger } from "@/db/schema";
 import { sendEmail } from "@/lib/notify";
 import { pushEnabled, pushToUsers } from "@/lib/push";
 import { uid } from "@/lib/utils";
-import { mnotifyConfigured, sendMnotify } from "./providers/mnotify";
+import { mnotifyBalance, mnotifyConfigured, sendMnotify } from "./providers/mnotify";
 import { sendTelegram, sendTelegramDocument, telegramConfigured } from "./providers/telegram";
 import { docBuffer } from "./docs";
-import { sendWhatsAppTemplate, whatsappConfigured } from "./providers/whatsapp";
 import { getSettings, setSetting } from "./settings";
-import { smsParts } from "./sms-parts";
-import { getPrices } from "./wallet";
 
 /** The background half of the door (docs/MESSAGING_BUILD_PLAN.md §3).
  *  notify() writes outbox rows; this sends them — a few inline right after
  *  the write, the rest by the minute worker (/api/cron/outbox). Three tries
- *  with backoff; a send that fails for good is refunded to the wallet. */
+ *  with backoff; a send that fails for good is refunded to the wallet. An SMS
+ *  that fails because the mNotify account is out of credit is not a failure:
+ *  it waits (WAITING_FOR_CREDIT) and goes as soon as the account is topped up. */
 
 export type OutboxRow = typeof outbox.$inferSelect;
 
@@ -23,21 +22,19 @@ const MAX_ATTEMPTS = 3;
 const BACKOFF_MINUTES = [1, 5, 15];
 const CLAIM_MINUTES = 10; // a claimed row that never finished is retried after this
 const minutes = (n: number) => new Date(Date.now() + n * 60000);
+/** The error text on an SMS waiting for SchoolSpec to top up mNotify. */
+export const WAITING_FOR_CREDIT = "Waiting for SMS credit at mNotify";
 
 const configured = (r: OutboxRow) =>
   r.channel === "sms" ? mnotifyConfigured()
-    : r.channel === "whatsapp" ? whatsappConfigured()
-      : r.channel === "telegram" ? telegramConfigured(r.meta.bot ?? "school")
-        : r.channel === "push" ? pushEnabled
-          : !!process.env.RESEND_API_KEY;
+    : r.channel === "telegram" ? telegramConfigured(r.meta.bot ?? "school")
+      : r.channel === "push" ? pushEnabled
+        : r.channel === "email" ? !!process.env.RESEND_API_KEY
+          : false; // a channel that no longer exists (old WhatsApp rows) never sends
 
-async function deliver(r: OutboxRow, s: Awaited<ReturnType<typeof getSettings>>): Promise<{ providerId?: string }> {
+async function deliver(r: OutboxRow): Promise<{ providerId?: string }> {
   switch (r.channel) {
-    case "sms": return sendMnotify({ to: r.to, body: r.body, senderId: r.meta.senderId });
-    case "whatsapp": return sendWhatsAppTemplate({
-      phoneNumberId: r.plane === "platform" ? s.wa_number_platform : s.wa_number_school,
-      to: r.to, template: r.meta.template ?? "", params: r.meta.params ?? [],
-    });
+    case "sms": return sendMnotify({ to: r.to, body: r.body }); // the shared sender: MNOTIFY_SENDER_ID
     case "telegram": {
       const file = r.meta.doc && r.schoolId ? await docBuffer(r.schoolId, r.meta.doc) : null;
       return file
@@ -57,8 +54,7 @@ async function deliver(r: OutboxRow, s: Awaited<ReturnType<typeof getSettings>>)
   }
 }
 
-/** A send that will never arrive: mark it, give the money back, and — for a
- *  WhatsApp that carried one — send the SMS it was standing in for. */
+/** A send that will never arrive: mark it and give the money back. */
 export async function failRow(r: OutboxRow, error: string) {
   await db.update(outbox).set({ status: "failed", error: error.slice(0, 300) }).where(eq(outbox.id, r.id));
   if (r.pricePesewas > 0 && r.schoolId) {
@@ -67,21 +63,6 @@ export async function failRow(r: OutboxRow, error: string) {
       note: r.kind, channel: r.channel, outboxId: r.id,
     }).onConflictDoNothing();
   }
-  const fb = r.channel === "whatsapp" ? r.meta.smsFallback : undefined;
-  if (!fb || !r.schoolId) return;
-  // ponytail: the fallback SMS is charged without re-checking the wallet floor —
-  // the refund above has just covered most of it
-  const parts = smsParts(fb.body);
-  const price = r.plane === "school" ? parts * (await getPrices()).sms.pricePesewas : 0;
-  const id = uid();
-  await db.insert(outbox).values({
-    id, schoolId: r.schoolId, plane: r.plane, messageId: r.messageId, kind: r.kind, channel: "sms",
-    to: fb.to, body: fb.body, meta: { senderId: r.meta.senderId }, parts, pricePesewas: price, nextTryAt: new Date(),
-  });
-  if (price > 0) await db.insert(walletLedger).values({
-    id: uid(), schoolId: r.schoolId, kind: "charge", pesewas: -price, reference: id, note: r.kind,
-    pricePesewas: price / parts, channel: "sms", outboxId: id,
-  });
 }
 
 /** Send what is due. `ids` limits it to rows just written (the inline send);
@@ -99,32 +80,33 @@ export async function drainOutbox(opts: { ids?: string[]; limit?: number } = {})
     .set({ status: "sending", attempts: sql`${outbox.attempts} + 1`, nextTryAt: minutes(CLAIM_MINUTES) })
     .where(and(due, inArray(outbox.id, picked.map((p) => p.id)))).returning();
 
-  const settings = await getSettings();
-  // Meta's daily limit: distinct WhatsApp recipients since midnight (Accra is UTC)
-  const cap = Number(settings.wa_daily_cap) || 250;
-  const midnight = new Date(now.toISOString().slice(0, 10));
-  const waToday = new Set(rows.some((r) => r.channel === "whatsapp")
-    ? (await db.selectDistinct({ to: outbox.to }).from(outbox)
-        .where(and(eq(outbox.channel, "whatsapp"), gte(outbox.sentAt, midnight)))).map((x) => x.to)
-    : []);
-  const wait = (r: OutboxRow, until: Date) => db.update(outbox)
-    .set({ status: "queued", attempts: r.attempts - 1, nextTryAt: until }).where(eq(outbox.id, r.id));
+  const wait = (r: OutboxRow, until: Date, error?: string) => db.update(outbox)
+    .set({ status: "queued", attempts: r.attempts - 1, nextTryAt: until, ...(error ? { error } : {}) }).where(eq(outbox.id, r.id));
+  // is the mNotify account out of credit? asked once per sweep, only when an SMS fails
+  let creditLeft: Promise<number | null> | null = null;
+  const providerEmpty = async (parts: number) => {
+    creditLeft ??= mnotifyBalance().then((b) => b == null ? null : Number(b)).catch(() => null);
+    const left = await creditLeft;
+    return left != null && Number.isFinite(left) && left < parts;
+  };
 
-  let sent = 0, failed = 0, waiting = 0;
+  let sent = 0, failed = 0, waiting = 0, starved = 0;
   const one = async (r: OutboxRow) => {
-    // no key yet: the row waits (and stays charged) and goes out the moment the key exists
+    if (r.channel === "whatsapp") { failed++; return failRow(r, "WhatsApp is no longer a channel"); }
+    // no key yet (only rows written before the key was removed): wait, then go
     if (!configured(r)) { waiting++; return wait(r, minutes(60)); }
-    if (r.channel === "whatsapp" && !waToday.has(r.to)) {
-      if (waToday.size >= cap) { waiting++; return wait(r, new Date(+midnight + 86400000)); }
-      waToday.add(r.to);
-    }
     try {
-      const { providerId } = await deliver(r, settings);
+      const { providerId } = await deliver(r);
       await db.update(outbox).set({ status: "sent", providerId: providerId ?? null, sentAt: new Date(), error: null })
         .where(eq(outbox.id, r.id));
       sent++;
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
+      // SchoolSpec's mNotify account is empty: not the school's fault, not a failure — wait for the top-up
+      if (r.channel === "sms" && await providerEmpty(r.parts)) {
+        waiting++; starved++;
+        return wait(r, minutes(15), WAITING_FOR_CREDIT);
+      }
       if (r.attempts >= MAX_ATTEMPTS) { failed++; return failRow(r, error); }
       waiting++;
       await db.update(outbox)
@@ -133,10 +115,20 @@ export async function drainOutbox(opts: { ids?: string[]; limit?: number } = {})
     }
   };
   for (let i = 0; i < rows.length; i += 8) await Promise.all(rows.slice(i, i + 8).map(one));
+  if (starved) await alertProviderEmpty(starved);
   return { sent, failed, waiting };
 }
 
-/** A provider's word on a message it accepted earlier (WhatsApp webhook). */
+/** SMS are piling up because the mNotify account is empty: ring the operator,
+ *  at most once an hour (shares the low-credit alert's clock). */
+async function alertProviderEmpty(n: number) {
+  const s = await getSettings();
+  if (s.sms_alert_at && Date.now() - +new Date(s.sms_alert_at) < 3600000) return;
+  await setSetting("sms_alert_at", new Date().toISOString());
+  await opsAlert(`mNotify is out of SMS credit. ${n} SMS are waiting and will go as soon as you top up mNotify.`);
+}
+
+/** A provider's word on a message it accepted earlier. */
 export async function providerStatus(providerId: string, status: "delivered" | "read" | "failed", error = "") {
   const [r] = await db.select().from(outbox).where(eq(outbox.providerId, providerId));
   if (!r || r.status === "failed") return;

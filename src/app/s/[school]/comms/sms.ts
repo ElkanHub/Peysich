@@ -6,4 +6,6 @@ export { SMS_COST_PESEWAS } from "@/lib/sms-cost";
 export { smsParts as smsSegments } from "@/messaging/sms-parts";
 
 /** What the parent's phone actually receives: the text plus the school's signature. */
-export const withSignature = (body: string, schoolName: string) => `${body} — ${schoolName}`;
+/** A plain hyphen, not an em dash: one dash outside the SMS alphabet would
+ *  halve the letters per SMS and double the cost. */
+export const withSignature = (body: string, schoolName: string) => `${body} - ${schoolName}`;

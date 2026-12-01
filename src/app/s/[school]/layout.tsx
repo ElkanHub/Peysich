@@ -9,7 +9,8 @@ import { PromoGate } from "@/ui/promo-gate";
 import { activePromos } from "@/app/platform/actions";
 import { Shell } from "@/ui/shell";
 import { Banner } from "@/ui/kit";
-import { getBalance, ghs, LOW_BALANCE_PESEWAS } from "@/messaging/wallet";
+import { getBalance, heldCount, LOW_BALANCE_PESEWAS, smsFor } from "@/messaging/wallet";
+import { SMS_COST_PESEWAS } from "@/lib/sms-cost";
 import { deleteAfter, fmtDay, getWorkingTerm, schoolWritable } from "@/core/terms";
 import type { Metadata } from "next";
 
@@ -40,6 +41,7 @@ export default async function SchoolLayout({ children, params }: {
     user.role === "admin" ? getBalance(school.id) : null,
   ]);
   const walletLow = balance !== null && balance < LOW_BALANCE_PESEWAS;
+  const held = walletLow && balance !== null && balance <= 0 ? await heldCount(school.id) : 0;
   // frozen: the subscription lapsed, or no term can take writes. Everything
   // stays readable; the server refuses writes; one card says what to do.
   const lapsed = !schoolWritable(school.status);
@@ -86,8 +88,8 @@ export default async function SchoolLayout({ children, params }: {
       {walletLow && (
         <Banner tone={balance <= 0 ? "danger" : "warning"} action={{ href: "/billing", label: "Top up" }}>
           {balance <= 0
-            ? <><b>Messaging balance is empty.</b> WhatsApp and SMS to parents and teachers have stopped; absence alerts and emergencies still go. Notices still reach the app and Telegram.</>
-            : <><b>Messaging balance is low</b> — {ghs(balance)} left. Top up so WhatsApp and SMS keep going.</>}
+            ? <><b>No SMS balance.</b>{held ? ` ${held} SMS are waiting and send by themselves after a top-up.` : " SMS to parents and teachers have stopped."} Telegram and the app still get every message.</>
+            : <><b>SMS is running low</b> — {smsFor(balance, SMS_COST_PESEWAS).toLocaleString()} SMS left. Top up so absence alerts and bills keep going out.</>}
         </Banner>
       )}
       {children}

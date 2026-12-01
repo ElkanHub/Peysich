@@ -9,7 +9,7 @@ import { render } from "@/messaging/render";
 import { EMERGENCIES } from "@/messaging/templates";
 import { emergencyContext } from "./context";
 
-/** Send now: every guardian of the child, by WhatsApp and SMS both, even with
+/** Send now: every guardian of the child, by SMS (and Telegram or the app), even with
  *  an empty wallet. The record of it stays in the app as a `messages` row. */
 export async function sendEmergency(slug: string, id: string, f: FormData) {
   const { school, user, s, parents } = await emergencyContext(slug, id);

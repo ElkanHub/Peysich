@@ -11,7 +11,7 @@ import { withFlash } from "@/lib/flash";
 import { uid } from "@/lib/utils";
 
 /** Every family of an active child, one row per child and guardian, through
- *  the one door: app, Telegram, then WhatsApp or SMS. Students with a login
+ *  the one door: app, Telegram, then SMS. Students with a login
  *  get the app notification. */
 async function tellFamilies(school: { id: string; name: string; slug: string; branding: { smsSenderId?: string } }, body: string,
   kind: "results_ready" | "report_card_ready", termName: string, termId: string) {

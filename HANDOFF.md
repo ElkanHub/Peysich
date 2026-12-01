@@ -64,7 +64,7 @@ redeploy, subdomain mode takes over automatically — no code changes.
       → `RESEND_API_KEY`.
 
 ## 7. SMS — Arkesel or Hubtel (*later*, Phase 4)
-- [ ] Create mNotify account, buy initial credits, register default sender ID → `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID`.
+- [ ] Create mNotify account, buy credits, get sender ID `SchoolSpec` approved → `MNOTIFY_API_KEY`, `MNOTIFY_SENDER_ID=SchoolSpec`; run `pnpm run db:migrate` (0038: SMS 5p). Details: docs/CONNECTIONS.md §4.
 
 ## 8. First deploy & platform login
 - [ ] Vercel: import the GitHub repo, set all env vars above, deploy.
@@ -81,7 +81,7 @@ redeploy, subdomain mode takes over automatically — no code changes.
 
 ## Notes
 - Payments run in **fake mode** (instant success) until `PAYSTACK_SECRET_KEY` is set.
-- SMS logs as `queued` (cost-tracked) until `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID` are set.
+- Until `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID` are set, no SMS is written or charged; the app, Telegram and email still go. SMS is the only paid channel (5p; Paystack's fee added on top of top-ups).
 - Google button appears automatically once its two env vars exist.
 - Report cards are print-to-PDF HTML today; the R2 pipeline is the swap-in when
   R2 creds exist (template unchanged).

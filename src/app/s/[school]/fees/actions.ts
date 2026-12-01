@@ -276,7 +276,7 @@ export async function voidPayment(slug: string, paymentId: string) {
 
 // ── papers out ─────────────────────────────────────────────────────────
 /** Send this exact invoice to the child's family: the PDF by email and on
- *  Telegram, a ping on WhatsApp or SMS saying it has arrived, and in the app. */
+ *  Telegram, an SMS saying it has arrived, and in the app. */
 export async function emailInvoice(slug: string, invoiceId: string) {
   const { school } = await requireFees(slug);
   const { loadInvoiceDoc } = await import("@/modules/fees/docs");

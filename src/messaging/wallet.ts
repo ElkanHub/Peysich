@@ -13,14 +13,16 @@ export const MIN_TOPUP_PESEWAS = 2000;       // GHS 20
 export const TOPUP_PRESETS_GHS = [20, 50, 100, 200];
 export const LOW_BALANCE_PESEWAS = 2000;     // the banner shows under this
 
-export type Channel = "sms" | "whatsapp" | "telegram" | "push" | "email";
-export const CHANNELS: Channel[] = ["sms", "whatsapp", "telegram", "push", "email"];
+/** SMS is the one paid channel (mNotify); the rest are free. Old outbox rows
+ *  may still say "whatsapp" — pages that list history name it, nothing sends it. */
+export type Channel = "sms" | "telegram" | "push" | "email";
+export const CHANNELS: Channel[] = ["sms", "telegram", "push", "email"];
 
-/** Seed prices. SMS provider cost is an old Arkesel estimate, stored in whole
- *  pesewas. Update it in Platform Settings to match the active provider. */
+/** Seed prices, whole pesewas. 5p an SMS part to the school; mNotify costs
+ *  us 2.7–3.5p by bundle size (3p at the GHS 200–500 bundles). Both are
+ *  editable in Platform Settings. */
 const DEFAULT_PRICES: Record<Channel, { pricePesewas: number; costPesewas: number }> = {
   sms: { pricePesewas: SMS_COST_PESEWAS, costPesewas: 3 },
-  whatsapp: { pricePesewas: 8, costPesewas: 5 },
   telegram: { pricePesewas: 0, costPesewas: 0 },
   push: { pricePesewas: 0, costPesewas: 0 },
   email: { pricePesewas: 0, costPesewas: 0 },
@@ -73,21 +75,38 @@ export async function ensureStartingCredit(schoolId: string) {
 }
 
 /** A Paystack top-up. Idempotent by reference (webhook and callback both call it).
- *  Returns true when this call added the money. */
+ *  `pesewas` is the credit (the bundle), not what Paystack charged — the fee
+ *  rode on top. Returns true when this call added the money; it then sends
+ *  any SMS that were held for an empty wallet. */
 export async function creditTopUp(schoolId: string, pesewas: number, reference: string) {
   if (!(pesewas > 0)) return false;
   const r = await db.insert(walletLedger).values({
     id: uid(), schoolId, kind: "topup", pesewas, reference, note: "Top-up by Paystack",
   }).onConflictDoNothing().returning({ id: walletLedger.id });
-  if (r.length) await (await import("./platform")).onTopUp(schoolId, pesewas); // the receipt, once
-  return r.length > 0;
+  if (!r.length) return false;
+  await (await import("./platform")).onTopUp(schoolId, pesewas); // the receipt, once
+  await (await import("./notify")).releaseHeld(schoolId);
+  return true;
 }
 
 export async function addManualCredit(schoolId: string, pesewas: number, note: string, createdBy: string) {
   await db.insert(walletLedger).values({ id: uid(), schoolId, kind: "manual", pesewas, note, createdBy });
+  if (pesewas > 0) await (await import("./notify")).releaseHeld(schoolId);
 }
 
-/** The wallet reference prefix on Paystack: `wal_<pesewas>_<id>` — the amount
+/** Paystack's fee rides on top of a top-up (Paystack's own formula:
+ *  price / (1 − fee) + 1 pesewa), so the school's GHS 20 bundle credits GHS 20
+ *  and SchoolSpec still receives GHS 20 after the fee. */
+export function withPaystackFee(pesewas: number, feeBps: number) {
+  const bps = Math.min(Math.max(Math.round(feeBps) || 0, 0), 2000);
+  const charge = bps ? Math.ceil((pesewas * 10000) / (10000 - bps)) + 1 : pesewas;
+  return { charge, fee: charge - pesewas };
+}
+
+/** SMS a sum of pesewas buys at a price per part. */
+export const smsFor = (pesewas: number, smsPrice: number) => smsPrice > 0 ? Math.floor(Math.max(pesewas, 0) / smsPrice) : 0;
+
+/** The wallet reference on Paystack: `wal-<credit pesewas>-<id>` — the credit
  *  rides in the reference so the callback page can credit without a lookup. */
 export const topUpReference = (pesewas: number) => `wal-${pesewas}-${uid()}`; // Paystack allows letters, digits, - . =
 export const topUpAmountFromReference = (ref: string) => {
@@ -127,7 +146,7 @@ export async function usageSince(schoolId: string, since: Date) {
     .where(and(eq(outbox.schoolId, schoolId), eq(outbox.plane, "school"), gte(outbox.createdAt, since)))
     .groupBy(outbox.kind, outbox.channel, outbox.status);
   const channels: Record<Channel, { n: number; pesewas: number }> = {
-    sms: { n: 0, pesewas: 0 }, whatsapp: { n: 0, pesewas: 0 }, telegram: { n: 0, pesewas: 0 },
+    sms: { n: 0, pesewas: 0 }, telegram: { n: 0, pesewas: 0 },
     push: { n: 0, pesewas: 0 }, email: { n: 0, pesewas: 0 },
   };
   const byKind = new Map<string, number>();
@@ -138,9 +157,36 @@ export async function usageSince(schoolId: string, since: Date) {
     const c = channels[r.channel as Channel];
     c.n += r.channel === "sms" ? Number(r.parts) : Number(r.n); // SMS is counted and charged in parts
     c.pesewas += Number(r.pesewas);
-    if (r.channel === "sms" || r.channel === "whatsapp") byKind.set(r.kind, (byKind.get(r.kind) ?? 0) + Number(r.n));
+    if (r.channel === "sms") byKind.set(r.kind, (byKind.get(r.kind) ?? 0) + Number(r.n));
   }
   return { channels, held, byKind: [...byKind].sort((a, b) => b[1] - a[1]) };
+}
+
+/** SMS held for an empty wallet in the last week — the ones a top-up sends. */
+export async function heldCount(schoolId: string) {
+  const since = new Date(Date.now() - 7 * 86400000);
+  const [r] = await db.select({ n: sql<number>`count(*)` }).from(outbox)
+    .where(and(eq(outbox.schoolId, schoolId), eq(outbox.plane, "school"), eq(outbox.status, "held"),
+      eq(outbox.channel, "sms"), gte(outbox.createdAt, since)));
+  return Number(r?.n ?? 0);
+}
+
+/** SMS parts the school sends a day, over the last two weeks — for "lasts about". */
+export async function smsPace(schoolId: string) {
+  const since = new Date(Date.now() - 14 * 86400000);
+  const [r] = await db.select({ n: sql<number>`coalesce(sum(${outbox.parts}), 0)` }).from(outbox)
+    .where(and(eq(outbox.schoolId, schoolId), eq(outbox.plane, "school"), eq(outbox.channel, "sms"), gte(outbox.createdAt, since)));
+  return Number(r?.n ?? 0) / 14;
+}
+
+/** "about 3 weeks" from an SMS count and a daily pace; null when there is no pace yet. */
+export function lastsFor(sms: number, perDay: number): string | null {
+  if (!(perDay > 0)) return null;
+  const days = sms / perDay;
+  if (days < 1) return "less than a day";
+  if (days < 14) return `about ${Math.floor(days)} day${Math.floor(days) === 1 ? "" : "s"}`;
+  if (days < 60) return `about ${Math.floor(days / 7)} weeks`;
+  return `about ${Math.floor(days / 30)} months`;
 }
 
 export async function ledgerRows(schoolId: string, limit = 200) {

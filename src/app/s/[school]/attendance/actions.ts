@@ -113,7 +113,7 @@ export async function remindClassTeacher(slug: string, classId: string, f?: Form
     id: uid(), schoolId: school.id, staffId: t.id,
     kind: "attendance", refId: classId, message: render("staff_nudge_register", vars), sentBy: user.name,
   });
-  // the app and Telegram free, then WhatsApp or SMS — one door
+  // the app and Telegram free, then SMS — one door
   await notify({
     school, to: { kind: "staff", id: t.id }, kind: "staff_nudge_register", vars,
     url: `/attendance/${classId}`, link: schoolUrl(slug, `/attendance/${classId}`),

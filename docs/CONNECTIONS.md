@@ -206,10 +206,12 @@ watch it arrive.
 ## 4. SMS — mNotify
 Absence alerts, fee reminders, register nudges and parent blasts.
 
-1. Create a BMS account, buy SMS credits, and generate and enable a BMS API v2 key.
-2. Set `MNOTIFY_SENDER_ID` to your approved sender name (maximum 11 characters). Approve any custom school sender IDs before setting them in the app. For login messages, confirm OTP sender approval and the app URL with mNotify.
-3. Set the platform SMS provider cost to the rate shown on your mNotify account.
-4. Set Vercel variables `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID`, then redeploy. Remove the old Arkesel key from Vercel separately; GitHub pushes do not change deployment secrets.
+1. Create a BMS account, buy SMS credits (GHS 200–500 bundles cost ~2.8–2.9p an SMS), and generate and enable a BMS API v2 key.
+2. Get the sender ID **SchoolSpec** approved. Every school shares it; each SMS carries the school's name in its text. For login messages, confirm OTP sender approval and the app URL with mNotify.
+3. Set Vercel variables `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID=SchoolSpec`, then redeploy. Delete the old Arkesel `SMS_API_KEY` and the `WHATSAPP_*` variables.
+4. Run `pnpm run db:migrate` against Neon (migration `0038_sms_only`: SMS 5p, no starting credit).
+5. In the console: Settings → Messaging prices, set the SMS cost to your mNotify rate; Messaging → SMS provider → **Check now** shows your mNotify credit against what schools prepaid.
+6. Make sure cron-job.org calls `/api/cron/outbox` every minute (docs/MESSAGING_SETUP.md §8): it also checks the mNotify credit hourly and alerts you before it runs short.
 
 **Check:** send a test to your own Ghana number, then confirm delivery in mNotify's campaign report. The app's *sent* status means mNotify accepted the request; it does not yet confirm handset delivery.
 
