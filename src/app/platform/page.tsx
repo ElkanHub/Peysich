@@ -1,13 +1,17 @@
+import { requireConsole } from "@/core/console";
 import Link from "next/link";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { schools, plans, subscriptions, leads, students, feePayments } from "@/db/schema";
-import { Card, PageHeader, Stat, Badge, DataTable, Tr, Td } from "@/ui/kit";
+import { Card, Stat, Badge, DataTable, Tr, Td } from "@/ui/kit";
+import { WelcomeHero } from "@/ui/welcome-hero";
+import { getSession } from "@/core/session";
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString()}`;
 
 /** Overview: the business at a glance — money, funnel, movement. */
 export default async function Overview() {
+  await requireConsole("overview");
   const [allSchools, allPlans, subs, newLeads, [stu], [gmv]] = await Promise.all([
     db.select().from(schools).orderBy(desc(schools.createdAt)),
     db.select().from(plans),
@@ -16,19 +20,21 @@ export default async function Overview() {
     db.select({ n: sql<number>`count(*)` }).from(students).where(eq(students.status, "active")),
     db.select({ n: sql<number>`coalesce(sum(amount_pesewas),0)` }).from(feePayments),
   ]);
-  const price = new Map(allPlans.map((p) => [p.key, p.pricePerMonthPesewas]));
+  const price = new Map(allPlans.map((p) => [p.key, p.pricePerTermPesewas]));
   const active = allSchools.filter((s) => s.status === "active");
   const trials = allSchools.filter((s) => s.status === "trial");
   const attention = allSchools.filter((s) => ["past_due", "suspended", "expired"].includes(s.status));
-  const mrr = active.reduce((a, s) => a + (price.get(s.planKey) ?? 0), 0);
+  const mrr = Math.round(active.reduce((a, s) => a + (price.get(s.planKey) ?? 0), 0) / 4); // a term is four months
   const collected = subs.reduce((a, s) => a + s.amountPesewas, 0);
   const recentSchools = allSchools.slice(0, 6);
   const tone = (st: string) =>
     st === "active" ? "success" : st === "trial" ? "brand" : "danger";
 
+  const me = await getSession();
   return (
     <div>
-      <PageHeader title="Overview" sub="The business at a glance" />
+      <WelcomeHero role="platform" name={me?.user.name ?? "there"} title="SchoolSpec at a glance"
+        line="Schools, money and what needs attention today." />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Active schools" value={active.length} />
         <Stat label="MRR" value={ghs(mrr)} tone="success" />

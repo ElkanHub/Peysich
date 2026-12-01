@@ -1,15 +1,50 @@
 import Link from "next/link";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { students, scorePublications, scoreSheets, reportCards, levels, terms, academicYears } from "@/db/schema";
+import { students, scorePublications, scoreSheets, reportCards, levels, terms, academicYears, user } from "@/db/schema";
 import { requireModule, getCurrentTerm } from "@/core/school-context";
+import { termState } from "@/core/terms";
+import { TermBanner } from "@/ui/term-banner";
 import { getStructure, SECTIONS, SECTION_LABELS, type Section } from "@/core/academics";
 import { getReportConfig, REPORT_CONFIG_LABELS, REPORT_CONFIG_DEFAULTS, type ReportConfig } from "@/modules/assessment/report-config";
 import { Card, PageHeader, Badge, Empty, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
-import { releaseComponent, releaseTermReports, releasePreschoolReports, saveReportConfig } from "./actions";
+import { ConfirmButton } from "@/ui/confirm";
+import { cn } from "@/lib/utils";
+import { releaseComponent, releaseTermReports, releasePreschoolReports, saveReportConfig, unlockScores } from "./actions";
 import { skillRatings } from "@/db/schema";
 import { inArray } from "drizzle-orm";
+
+/** One send: what it is, where it stands, what is holding it, the button.
+ *  A bordered row that stacks on a phone and lines up on a desktop. */
+function SendRow({ title, sent, status, waiting, action, note }: {
+  title: string; sent?: React.ReactNode; status?: React.ReactNode; waiting?: React.ReactNode;
+  action?: React.ReactNode; note?: React.ReactNode;
+}) {
+  return (
+    <li className="list-none rounded-lg border border-border bg-card p-3.5 sm:flex sm:items-center sm:gap-4">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-[15px] font-semibold">{title}</span>
+          {sent ? <Badge tone="success">sent ✓</Badge> : status}
+        </div>
+        {sent && <p className="mt-0.5 text-[13.5px] text-muted-foreground">{sent}</p>}
+        {waiting && <p className="mt-1 text-[13.5px] text-muted-foreground">{waiting}</p>}
+        {note && <p className="mt-1 text-[13px] text-muted-foreground">{note}</p>}
+      </div>
+      {action && <div className="mt-3 shrink-0 sm:mt-0 [&_button]:w-full sm:[&_button]:w-auto">{action}</div>}
+    </li>
+  );
+}
+/** "every class ready" / "3 of 5 classes ready" as a pill. */
+function Ready({ n, of }: { n: number; of: number }) {
+  const all = n === of && of > 0;
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${all ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`} data-nums="">
+      {all ? "every class ready" : `${n} of ${of} classes ready`}
+    </span>
+  );
+}
 
 const fmtDate = (d: Date) =>
   d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Accra" });
@@ -26,7 +61,7 @@ export default async function Reports({ params, searchParams }: {
   const sp = await searchParams;
   const { school } = await requireModule(slug, "assessment", ["admin"]);
   const current = await getCurrentTerm(school.id);
-  if (!current) return <div><PageHeader title="Reports" sub="No current term" />
+  if (!current) return <div><PageHeader title="Report cards" sub="No current term" />
     <Empty title="Set up your academic year first" hint="Settings → Academic year & terms." /></div>;
   // any term, any year — records stay findable long after a term closes
   const [allTerms, yrs] = await Promise.all([
@@ -65,6 +100,17 @@ export default async function Reports({ params, searchParams }: {
     const done = subs.filter((sid) => submittedBy.has(`${classId}:${sid}:${compId}`)).length;
     return { done, total: subs.length, ready: subs.length > 0 && done === subs.length };
   };
+  // a class is "fully marked" for report cards when every component of its
+  // section (tests + exam) is submitted for every subject it studies
+  const classFullyMarked = (cl: { id: string; levelId: string }) =>
+    S.componentsFor(S.sectionOfClass(cl)).every((c) => classReady(cl.id, c.id).ready);
+  const unmarked = testClasses.filter((cl) => !classFullyMarked(cl)).map((cl) => cl.name);
+  const [parentRow] = await db.select({ n: sql<number>`count(*)` }).from(user)
+    .where(and(eq(user.schoolId, school.id), eq(user.role, "parent")));
+  const parents = Number(parentRow?.n ?? 0);
+  // at least 44px tall on a phone; the desktop kit size above that
+  const bigBtn = cn(btnCls, "h-11 sm:h-9");
+  const bigGhost = cn(btnGhostCls, "h-11 sm:h-9 disabled:pointer-events-none disabled:opacity-55");
 
   // preschool: their whole assessment is the skills grid, released end of term
   const preClasses = S.classes.filter((c) => preschool.has(c.levelId))
@@ -106,11 +152,11 @@ export default async function Reports({ params, searchParams }: {
 
   return (
     <div>
-      <PageHeader title="Reports"
-        sub={`${yearName.get(term.yearId)} · ${term.name} · what families receive — released per test, tracked separately`} />
+      <PageHeader title="Report cards"
+        sub={`${yearName.get(term.yearId)} · ${term.name} · what families receive — sent per test, tracked separately`} />
 
       {/* records are term-scoped and year-scoped — every past term stays reachable */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="chip-row mb-4 flex flex-wrap items-center gap-2">
         {[...yrs].sort((a, b) => b.startsAt.localeCompare(a.startsAt)).map((y) => (
           <span key={y.id} className="flex items-center gap-1.5">
             <span className="text-[13px] font-medium text-muted-foreground" data-nums="">{y.name}:</span>
@@ -126,137 +172,114 @@ export default async function Reports({ params, searchParams }: {
           </span>
         ))}
       </div>
-      {viewingPast && (
-        <p className="mb-4 rounded-md bg-muted px-3 py-2 text-[13.5px] text-muted-foreground">
-          You are looking at a past term&apos;s records — reference only, nothing here can be released or changed.
-        </p>
-      )}
+      {viewingPast && <TermBanner term={{ ...term, state: termState(term), year: { name: yearName.get(term.yearId) ?? "" } }} />}
 
-      {/* ── releases: one row per test, its own state, nothing blurred ── */}
-      <Card className="mb-5">
-        <h2 className="font-semibold">{viewingPast ? `Releases in ${term.name}` : "Releases this term"}</h2>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Each test is released on its own — families see exactly what has been released and
-          nothing else. A release always carries the child&apos;s full record, every subject at once.
+      {/* ── sent to parents: one row per test, its own state, nothing blurred ── */}
+      {/* ── sent to parents: one bordered row per send, same shape every time ── */}
+      <section className="mb-6">
+        <div className="mb-2.5 flex items-baseline justify-between gap-3">
+          <h2 className="text-[16px] font-semibold">{viewingPast ? `Sent to parents in ${term.name}` : "Sent to parents this term"}</h2>
+          <Link href="/assessment/matrix" className="shrink-0 text-[13.5px] font-medium text-primary">Missing scores →</Link>
+        </div>
+        <p className="mb-3 text-[13.5px] text-muted-foreground">
+          Each test goes out on its own, with the child&apos;s full record. There is no un-send.
         </p>
-        <div className="mt-3 space-y-4">
+        <ul className="space-y-2.5">
           {testSections.map((sec) => (
-            <div key={sec}>
-              <p className="mb-1.5 text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">{SECTION_LABELS[sec as Section]}</p>
-              <ul className="divide-y divide-border">
-                {S.componentsFor(sec as Section).filter((c) => !c.isExam).map((c) => {
-                  const secClasses = testClasses.filter((cl) => S.sectionOfClass(cl) === sec);
-                  const readiness = secClasses.map((cl) => ({ cl, ...classReady(cl.id, c.id) }));
-                  const readyCount = readiness.filter((r) => r.ready).length;
-                  const gaps = readiness.filter((r) => !r.ready);
-                  const p = pubBy.get(c.id);
-                  return (
-                    <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                      <span className="w-44 shrink-0 font-medium">{c.name}</span>
-                      {p ? (
-                        <>
-                          <Badge tone="success">released ✓</Badge>
-                          <span className="text-[13.5px] text-muted-foreground">
-                            {fmtDate(p.publishedAt)} by {p.publishedBy}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Badge tone="default">not released</Badge>
-                          <span className={`text-[13.5px] ${readyCount === secClasses.length ? "text-success" : "text-warning"}`} data-nums="">
-                            {readyCount}/{secClasses.length} classes fully submitted
-                          </span>
-                          {gaps.length > 0 && (
-                            <span className="text-[12.5px] text-muted-foreground"
-                              title={gaps.map((g) => `${g.cl.name}: ${g.done}/${g.total} subjects`).join(" · ")}>
-                              waiting on {gaps.slice(0, 3).map((g) => g.cl.name).join(", ")}{gaps.length > 3 ? ` +${gaps.length - 3}` : ""}
-                            </span>
-                          )}
-                          {!viewingPast && (
-                            <form action={releaseComponent.bind(null, slug, c.id)} className="ml-auto">
-                              <SubmitButton className={btnGhostCls + " px-2.5 py-1 text-[13.5px]"} pendingText="Releasing…">
-                                Release {c.name}
-                              </SubmitButton>
-                            </form>
-                          )}
-                        </>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
+            S.componentsFor(sec as Section).filter((c) => !c.isExam).map((c) => {
+              const secClasses = testClasses.filter((cl) => S.sectionOfClass(cl) === sec);
+              const readiness = secClasses.map((cl) => ({ cl, ...classReady(cl.id, c.id) }));
+              const readyCount = readiness.filter((r) => r.ready).length;
+              const gaps = readiness.filter((r) => !r.ready);
+              const allReady = secClasses.length > 0 && gaps.length === 0;
+              const p = pubBy.get(c.id);
+              return (
+                <SendRow key={`${sec}:${c.id}`} title={`${SECTION_LABELS[sec as Section]} · ${c.name}`}
+                  sent={p ? <>{fmtDate(p.publishedAt)} by {p.publishedBy}</> : undefined}
+                  status={<Ready n={readyCount} of={secClasses.length} />}
+                  waiting={!p && gaps.length > 0 ? <>Waiting on {gaps.map((g) => `${g.cl.name} (${g.done}/${g.total})`).join(", ")}</> : undefined}
+                  action={!p && !viewingPast ? (
+                    <form action={releaseComponent.bind(null, slug, c.id)}>
+                      <ConfirmButton className={bigGhost} disabled={!allReady}
+                        title={`Send ${c.name} results to ${parents} parents?`}
+                        body="Every class has submitted. Parents get a message; there is no un-send."
+                        confirmLabel="Send">
+                        Send to parents
+                      </ConfirmButton>
+                    </form>
+                  ) : undefined} />
+              );
+            })
           ))}
 
-          {/* preschool — skills-based, so their release IS the end-of-term report */}
+          {/* preschool — skills-based, so their send IS the end-of-term report card */}
           {preClasses.length > 0 && (
-            <div className="border-t border-border pt-3">
-              <p className="mb-1.5 text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">Preschool</p>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="w-44 shrink-0 font-medium">Skills report (end of term)</span>
-                {preReleased.length > 0 ? (
-                  <>
-                    <Badge tone="success">released ✓</Badge>
-                    <span className="text-[13.5px] text-muted-foreground" data-nums="">
-                      {preReleased.length} of {preKidIds.length} children
-                      {preReleasedAt ? ` · ${fmtDate(preReleasedAt)}` : ""}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Badge tone="default">not released</Badge>
-                    <span className={`text-[13.5px] ${ratedCount === preKidIds.length && preKidIds.length > 0 ? "text-success" : "text-warning"}`} data-nums="">
-                      {ratedCount}/{preKidIds.length} children rated on the skills grid
-                    </span>
-                  </>
-                )}
-                {!viewingPast && (
-                  <form action={releasePreschoolReports.bind(null, slug)} className="ml-auto">
-                    <SubmitButton className={btnGhostCls + " px-2.5 py-1 text-[13.5px]"} pendingText="Releasing…">
-                      {preReleased.length ? "Re-release skills reports" : "Release skills reports"}
-                    </SubmitButton>
-                  </form>
-                )}
-              </div>
-              <p className="mt-1.5 text-[13px] text-muted-foreground">
-                Preschool is assessed on the skills grid, not tests — this single release sends each
-                child&apos;s Learning &amp; Development record to their family. Children with nothing
-                rated yet are skipped, and the term stays open.
-              </p>
-            </div>
+            <SendRow title="Preschool · skills report"
+              sent={preReleased.length > 0 ? <>{preReleased.length} of {preKidIds.length} children{preReleasedAt ? ` · ${fmtDate(preReleasedAt)}` : ""}</> : undefined}
+              status={<span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${ratedCount === preKidIds.length && preKidIds.length > 0 ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`} data-nums="">{ratedCount} of {preKidIds.length} rated</span>}
+              note="Children with nothing rated yet are skipped; the term stays open."
+              action={!viewingPast ? (
+                <form action={releasePreschoolReports.bind(null, slug)}>
+                  <ConfirmButton className={bigGhost}
+                    title={`Send preschool skills reports to ${parents} parents?`}
+                    body={`${ratedCount} of ${preKidIds.length} children have been rated; children with nothing rated are skipped. Parents get a message.`}
+                    confirmLabel="Send">
+                    {preReleased.length ? "Send again" : "Send to parents"}
+                  </ConfirmButton>
+                </form>
+              ) : undefined} />
           )}
 
-          {/* terminal report — its own, separate release */}
-          <div className="border-t border-border pt-3">
-            <p className="mb-1.5 text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">Terminal report</p>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="w-44 shrink-0 font-medium">Report cards (incl. exam)</span>
-              {reportsN > 0 ? (
-                <>
-                  <Badge tone="success">released ✓</Badge>
-                  <span className="text-[13.5px] text-muted-foreground" data-nums="">
-                    {reportsN} report cards with families · scores locked
-                  </span>
-                </>
-              ) : (
-                <Badge tone="default">not released</Badge>
-              )}
-              {!viewingPast && (
-                <form action={releaseTermReports.bind(null, slug)} className="ml-auto">
-                  <SubmitButton className={reportsN ? btnGhostCls + " px-2.5 py-1 text-[13.5px]" : btnCls} pendingText="Publishing…">
-                    {reportsN ? "Re-publish report cards" : "Publish report cards"}
-                  </SubmitButton>
-                </form>
-              )}
-            </div>
-            <p className="mt-1.5 text-[13px] text-muted-foreground">
-              Publishing the terminal report computes every child&apos;s CA + exam totals, locks the
-              term&apos;s scores, and includes preschool skills reports.
-              {" "}<Link href="/assessment/matrix" className="font-medium text-primary">Score-entry completeness matrix →</Link>
-            </p>
+          {/* end-of-term report card — its own, separate send */}
+          <SendRow title="End-of-term report card"
+            sent={reportsN > 0 ? <>{reportsN} report cards with families{term.scoresLocked ? " · scores locked" : " · scores unlocked"}</> : undefined}
+            status={<Ready n={testClasses.length - unmarked.length} of={testClasses.length} />}
+            waiting={unmarked.length > 0 ? <>Not fully marked: {unmarked.join(", ")}</> : undefined}
+            note="Works out class work + exam totals, locks the term's scores, and includes the preschool reports."
+            action={!viewingPast ? (
+              <form action={releaseTermReports.bind(null, slug)}>
+                <ConfirmButton className={reportsN ? bigGhost : bigBtn}
+                  title={`Send ${term.name} report cards to parents?`}
+                  body={`${testClasses.length + preClasses.length} classes.${unmarked.length
+                    ? ` ${unmarked.join(", ")} ${unmarked.length === 1 ? "is" : "are"} not fully marked and will go out incomplete.` : ""} Scores lock after this. ${parents} parents get a message.`}
+                  confirmLabel="Send" cancelLabel="Wait">
+                  {reportsN ? "Send again" : "Send report cards"}
+                </ConfirmButton>
+              </form>
+            ) : undefined} />
+        </ul>
+
+        <div>
+          <div>
+            {/* unlock — the lock is on the term, so this reopens every class; the
+                class named here is what the audit line records */}
+            {!viewingPast && term.scoresLocked && (
+              <form action={unlockScores.bind(null, slug)} className="mt-3 rounded-lg border border-border bg-muted/40 p-3">
+                <p className="text-[14px] font-semibold">Unlock a class</p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">
+                  Need to change a score after sending? Scores are locked for the whole term, so
+                  unlocking reopens every class — say which one and why; it is written down with your
+                  name and the time. Send the report cards again when the change is done.
+                </p>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <label className="flex flex-col gap-1 text-[13px] font-medium">
+                    Which class?
+                    <select name="classId" className="h-11 rounded-md border border-border bg-card px-2 text-sm font-normal sm:h-9">
+                      {allClasses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex flex-1 flex-col gap-1 text-[13px] font-medium">
+                    Why?
+                    <input name="reason" required maxLength={200} placeholder="e.g. Maths exam mark entered wrongly for Ama"
+                      className="h-11 rounded-md border border-border bg-card px-2 text-sm font-normal sm:h-9" />
+                  </label>
+                  <SubmitButton className={bigGhost} pendingText="Unlocking…">Unlock scores</SubmitButton>
+                </div>
+              </form>
+            )}
           </div>
         </div>
-      </Card>
+      </section>
 
       {/* ── how the paper looks ── */}
       <Card className="mb-5">
@@ -278,7 +301,7 @@ export default async function Reports({ params, searchParams }: {
               </label>
             ))}
           </div>
-          <SubmitButton className={btnCls + " mt-3"} pendingText="Saving…">Save design</SubmitButton>
+          <SubmitButton className={cn(bigBtn, "mt-3")} pendingText="Saving…">Save design</SubmitButton>
         </form>
       </Card>
 
@@ -288,10 +311,10 @@ export default async function Reports({ params, searchParams }: {
         <p className="mt-1 text-[13.5px] text-muted-foreground">
           Open any child&apos;s record exactly as it prints. Reading only — marks are edited under Assessment.
         </p>
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="chip-row mt-3 flex flex-wrap gap-1.5">
           {allClasses.map((c) => (
             <Link key={c.id} href={`?c=${c.id}&t=${term.id}`}
-              className={`rounded-md border px-2.5 py-1 text-[13.5px] font-medium ${c.id === activeClass?.id
+              className={`inline-flex min-h-11 items-center rounded-md border px-3 text-[13.5px] font-medium sm:min-h-0 sm:py-1 ${c.id === activeClass?.id
                 ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
               {c.name}
             </Link>
@@ -299,9 +322,9 @@ export default async function Reports({ params, searchParams }: {
         </div>
         <ul className="mt-3 divide-y divide-border text-sm">
           {roster.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5">
               <span className="font-medium">{r.lastName}, {r.firstName}</span>
-              <span className="flex gap-3 text-[13.5px] font-medium">
+              <span className="flex gap-3 text-[13.5px] font-medium max-sm:basis-full">
                 <Link href={`/students/${r.id}/performance/${term.id}`} className="text-primary">Record →</Link>
                 {withReport.has(r.id) && (
                   <Link href={`/students/${r.id}/report/${term.id}`} className="text-primary">Report card →</Link>

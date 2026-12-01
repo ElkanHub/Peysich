@@ -25,11 +25,11 @@ When you later complete section 1 (real domain + wildcard) and update the two en
 redeploy, subdomain mode takes over automatically — no code changes.
 
 ## 1. Domain & DNS (when you buy the domain)
-- [ ] Buy the domain (e.g. `schoolspec.app`).
-- [ ] In Vercel: add the project, then add domains `schoolspec.app`, `www`, and `*.schoolspec.app`.
+- [ ] Buy the domain (`schoolspec.com` (done)).
+- [ ] In Vercel: add the project, then add domains `schoolspec.com`, `www.schoolspec.com`, `admin.schoolspec.com` and `*.schoolspec.com` — then move the nameservers to Vercel (docs/CONNECTIONS.md §1).
 - [ ] Point the domain's **nameservers to Vercel** (required for wildcard TLS). Vercel shows the
       two NS values when you add the domain.
-- [ ] Set `NEXT_PUBLIC_ROOT_DOMAIN=schoolspec.app`.
+- [ ] Set `NEXT_PUBLIC_ROOT_DOMAIN=schoolspec.com`.
 
 ## 2. Database — Neon (Phase 0 deploy)
 - [ ] Create a Neon project (region: closest available to Ghana, e.g. AWS eu-west).
@@ -37,10 +37,10 @@ redeploy, subdomain mode takes over automatically — no code changes.
 
 ## 3. Auth (Phase 0 deploy)
 - [ ] Generate a secret: `openssl rand -base64 32` → `BETTER_AUTH_SECRET`.
-- [ ] Set `BETTER_AUTH_URL=https://schoolspec.app`.
-- [ ] **Google sign-in**: Google Cloud console → create project → OAuth consent screen
-      (external) → Credentials → OAuth client (Web). Authorized redirect URI:
-      `https://schoolspec.app/api/auth/callback/google` → `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+- [ ] Set `BETTER_AUTH_URL=https://schoolspec.com`.
+- [ ] **Turnstile** (robot check on sign-in / sign-up): Cloudflare dashboard → Turnstile →
+      Add widget, hostnames `schoolspec.com` + `localhost` → `NEXT_PUBLIC_TURNSTILE_SITE_KEY`,
+      `TURNSTILE_SECRET_KEY` (docs/CONNECTIONS.md §2). Email + password is the only sign-in.
 
 ## 4. File storage — Cloudflare R2 (Phase 1)
 - [ ] Cloudflare account → R2 → create bucket `peysich` → API token (Object Read & Write)
@@ -50,21 +50,21 @@ redeploy, subdomain mode takes over automatically — no code changes.
 - Optional `R2_ENDPOINT` overrides the account URL for any S3-compatible
   store (e.g. MinIO for local dev); leave it unset in production.
 - R2 bucket → Settings → CORS policy: allow `PUT` and `GET` from your app
-  origins (`https://schoolspec.app`, `https://*.schoolspec.app`, and your
+  origins (`https://schoolspec.com`, `https://*.schoolspec.com`, and your
   `*.vercel.app` URL while in preview mode) — browsers upload straight to R2
   with presigned URLs, so R2 must accept cross-origin PUTs.
 
 ## 5. Payments — Paystack (*later*, Phase 3)
 - [ ] Register/verify a Paystack business account (needs business KYC docs).
 - [ ] Copy live keys → `PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`.
-- [ ] Set webhook URL in Paystack dashboard: `https://schoolspec.app/api/webhooks/paystack`.
+- [ ] Set webhook URL in Paystack dashboard: `https://schoolspec.com/api/webhooks/paystack`.
 
 ## 6. Email — Resend (*later*, Phase 1–2)
 - [ ] Resend account → verify sending domain (add their DNS records in Vercel DNS)
       → `RESEND_API_KEY`.
 
-## 7. SMS — mNotify
-- [ ] Buy SMS credits, register an approved sender ID, and set `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID`.
+## 7. SMS — Arkesel or Hubtel (*later*, Phase 4)
+- [ ] Create mNotify account, buy initial credits, register default sender ID → `MNOTIFY_API_KEY` and `MNOTIFY_SENDER_ID`.
 
 ## 8. First deploy & platform login
 - [ ] Vercel: import the GitHub repo, set all env vars above, deploy.

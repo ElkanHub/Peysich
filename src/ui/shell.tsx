@@ -2,15 +2,17 @@ import { registry } from "@/modules/registry";
 import type { Role } from "@/modules/types";
 import { AppNav, type NavEntry } from "./nav";
 import { Breadcrumbs } from "./breadcrumbs";
+import { HowToButton } from "@/help/how-to-button";
 import { RouteProgress } from "./route-progress";
 
 const CORE_NAV: { label: string; href: string; roles: Role[] }[] = [
-  { label: "Dashboard", href: "", roles: ["admin", "teacher", "student", "parent"] },
+  { label: "Home", href: "", roles: ["admin", "teacher", "student", "parent"] },
   { label: "Students", href: "/students", roles: ["admin", "teacher"] },
-  { label: "Guardians", href: "/guardians", roles: ["admin"] },
+  { label: "Parents", href: "/guardians", roles: ["admin"] },
   { label: "Staff", href: "/staff", roles: ["admin"] },
-  { label: "Settings", href: "/settings", roles: ["admin"] },
-  { label: "Billing", href: "/billing", roles: ["admin"] },
+  { label: "Archives", href: "/archives", roles: ["admin", "teacher"] },
+  { label: "School settings", href: "/settings", roles: ["admin"] },
+  { label: "Your SchoolSpec plan", href: "/billing", roles: ["admin"] },
 ];
 
 /** App shell: ink sidebar (nav composed from core + enabled modules — off means
@@ -30,24 +32,29 @@ export function Shell({ schoolName, role, userName, modules, badges, logoUrl, av
     ...CORE_NAV.filter((n) => n.roles.includes(role as Role)),
     ...moduleNav,
   ]
-    .filter((n) => !allowedTabs || n.href === "" || allowedTabs.has(n.href.replace(/^\//, "")))
+    .filter((n) => !allowedTabs || n.href === "" || n.href === "/archives" || allowedTabs.has(n.href.replace(/^\//, "")))
     .map((n) => ({ ...n, badge: badges?.[n.href] }));
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen text-[16px] max-md:text-[18px]">
       <AppNav schoolName={schoolName} role={role} userName={userName} items={items}
-        avatarUrl={avatarUrl} />
+        avatarUrl={avatarUrl} logoUrl={logoUrl} />
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 mt-[calc(3.25rem+var(--sat))] flex h-12 items-center justify-between gap-3 border-b border-border bg-card/85 px-4 backdrop-blur print:hidden lg:mt-0 lg:px-8">
+        {/* the breadcrumb bar is desktop chrome; a phone has one ink bar and a back chevron in the page header */}
+        <header className="sticky top-0 z-30 hidden h-12 items-center justify-between gap-3 border-b border-border bg-card/85 px-4 backdrop-blur print:hidden lg:flex lg:px-8">
           <RouteProgress />
           <Breadcrumbs root={schoolName} />
-          {logoUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={logoUrl} alt="" title={schoolName}
-              className="h-8 w-8 shrink-0 rounded-md object-contain" />
-          )}
+          <div className="flex shrink-0 items-center gap-3">
+            <HowToButton role={role} />
+            {logoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logoUrl} alt="" title={schoolName}
+                // a crest is square, a wordmark is wide: fixed height, width follows
+                className="hidden h-10 w-auto max-w-[10rem] shrink-0 rounded-md object-contain sm:block" />
+            )}
+          </div>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-6 print:max-w-none print:p-0 lg:px-8 lg:py-8">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-5 pb-[calc(5rem+var(--sab))] max-lg:mt-[calc(3.5rem+var(--sat))] print:max-w-none print:p-0 lg:px-8 lg:py-8">{children}</main>
       </div>
     </div>
   );

@@ -1,20 +1,55 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { and, eq, desc, sql, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
   students, staff, classes, subjects, staffNudges, timetableEntries, periodSlots,
   assignments, submissions, announcements, events, attendanceRecords, feeInvoices,
-  scorePublications, feeItems,
+  scorePublications, feeItems, componentScores,
 } from "@/db/schema";
 import { requireSchool, getCurrentTerm, getTeacherScope } from "@/core/school-context";
 import { getStructure } from "@/core/academics";
 import { getParentChildren, getStudentSelf } from "@/core/portal";
 import { getUnackedAnnouncements } from "@/modules/comms/unacked";
-import { Card, PageHeader, Stat } from "@/ui/kit";
+import { Card, Stat, StatStrip, Tile, Row, RowList, SectionHead, Spot, btnCls } from "@/ui/kit";
 import { ChildAvatar } from "@/ui/child-avatar";
 import { TermPulseBar } from "@/ui/term-pulse-bar";
+import { WelcomeHero } from "@/ui/welcome-hero";
+import { CircleAlert, ClipboardCheck, Upload, Users, Wallet, WalletCards } from "lucide-react";
 import { r2Enabled, presignDownload } from "@/lib/r2";
+import { uid } from "@/lib/utils";
+import { withFlash } from "@/lib/flash";
+import { SubmitButton } from "@/ui/feedback";
 import { SetupChecklist } from "./setup-checklist";
+import { installing } from "@/core/installation";
+
+/** "Remind the teacher" for a score sheet — the register nudge, aimed at a
+ *  class·subject sheet: a nudge row and a notify() to the teacher. No confirm (one
+ *  person, small), a toast says who was told. */
+async function remindScoreTeacher(slug: string, f: FormData) {
+  "use server";
+  const { school, user } = await requireSchool(slug, ["admin"]);
+  const classId = String(f.get("classId") ?? ""), subjectId = String(f.get("subjectId") ?? "");
+  const S = await getStructure(school.id);
+  const cls = S.classById.get(classId), sub = S.subjectById.get(subjectId);
+  const t = cls && sub ? S.staffById.get(S.teacherFor(classId, subjectId) ?? "") : undefined;
+  if (!cls || !sub || !t) {
+    redirect(withFlash("/", "No teacher is allocated to that sheet yet — allocate one under Staff.", { error: true }));
+  }
+  const { notify } = await import("@/messaging/notify");
+  const { render } = await import("@/messaging/render");
+  const { schoolUrl } = await import("@/messaging/render");
+  const vars = { school: school.name, first: t.name.split(" ")[0], class: cls.name, subject: sub.name };
+  await db.insert(staffNudges).values({
+    id: uid(), schoolId: school.id, staffId: t.id, kind: "scores",
+    refId: `${classId}:${subjectId}`, message: render("staff_nudge_scores", vars), sentBy: user.name,
+  });
+  await notify({
+    school, to: { kind: "staff", id: t.id }, kind: "staff_nudge_scores", vars,
+    url: `/assessment/${classId}/${subjectId}`, link: schoolUrl(slug, `/assessment/${classId}/${subjectId}`),
+  });
+  redirect(withFlash("/", `Reminder sent to ${t.name}.`));
+}
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 
@@ -22,55 +57,74 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
   const { school: slug } = await params;
   const { school, user } = await requireSchool(slug);
   const term = await getCurrentTerm(school.id);
-  const sub = term ? `${term.year?.name} · ${term.name}` : "No academic year set up yet";
 
   if (user.role === "parent") {
     const kids = await getParentChildren(school.id, user.id, term?.id);
+    const invIds = kids.map((k) => k.invoiceId).filter(Boolean) as string[];
+    const dueByInvoice = new Map((invIds.length
+      ? await db.select({ id: feeInvoices.id, dueDate: feeInvoices.dueDate }).from(feeInvoices)
+          .where(inArray(feeInvoices.id, invIds))
+      : []).map((i) => [i.id, i]));
     return (
       <div>
-        <PageHeader title="My Children" sub={sub} />
-        <TermPulseBar school={school} />
+        <WelcomeHero role="parent" name={user.name} schoolId={school.id} title="Your children at school"
+          line={`Attendance, fees and report cards from ${school.name}, in one place.`} />
+        <TermPulseBar school={school} slug={slug} />
         {kids.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            No children linked to your account yet — please contact the school office.
-          </p>
+          <div className="rounded-lg bg-kraft px-6 py-7 text-center text-on-kraft shadow-[var(--shadow-sm)]">
+            <Spot name="empty-students" size={160} className="mx-auto mb-3 h-24 w-40" />
+            <p className="text-[17px] font-semibold">No children linked yet</p>
+            <p className="mt-1 text-[14px] opacity-80">Please contact the school office and they will link your children to this account.</p>
+          </div>
         )}
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {kids.map((k) => (
-            <Card key={k.id} className="p-4">
-              <div className="flex items-center gap-3">
-                <ChildAvatar photoUrl={k.photoUrl} initials={`${k.firstName[0]}${k.lastName[0]}`}
-                  owing={k.owingPesewas > 0} className="h-11 w-11 text-[13px]" />
-                <div className="min-w-0 flex-1">
-                  <Link href={`/children/${k.id}`}
-                    className="block truncate text-[15px] font-semibold leading-tight hover:text-primary">
-                    {k.firstName} {k.lastName}
-                  </Link>
-                  <p className="truncate text-[12.5px] text-muted-foreground">{k.className ?? "—"}</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {kids.map((k) => {
+            const inv = k.invoiceId ? dueByInvoice.get(k.invoiceId) : null;
+            const due = inv?.dueDate
+              ? new Date(inv.dueDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null;
+            const reportTerm = k.reportTermIds.at(-1);
+            const pill = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-semibold";
+            return (
+              <Card key={k.id} className="p-5">
+                <div className="flex items-center gap-4">
+                  <ChildAvatar photoUrl={k.photoUrl} initials={`${k.firstName[0]}${k.lastName[0]}`}
+                    owing={k.owingPesewas > 0} className="h-16 w-16 text-[18px]" />
+                  <div className="min-w-0">
+                    <p className="text-[18px] font-semibold leading-tight">{k.firstName} {k.lastName}</p>
+                    <p className="text-[15px] text-muted-foreground">{k.className ?? "No class yet"}</p>
+                  </div>
                 </div>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                  k.today === "absent" ? "bg-danger/10 text-danger"
-                    : k.today ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
-                  {k.today ?? "not marked"}
-                </span>
-              </div>
-              <div className="mt-2.5 flex items-center justify-between text-[13px]">
-                <span className="text-muted-foreground">Fees</span>
-                {k.owingPesewas > 0
-                  ? <span className="font-semibold text-danger" data-nums="">{ghs(k.owingPesewas)} owing</span>
-                  : <span className="font-medium text-success">cleared ✓</span>}
-              </div>
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-2 text-[12.5px] font-medium">
-                <Link href={`/children/${k.id}`} className="text-primary">Full details →</Link>
-                {k.owingPesewas > 0 && <Link href={`/fees?child=${k.id}`} className="text-primary">How to pay</Link>}
-                {k.reportTermIds.length > 0 && (
-                  <Link href={`/students/${k.id}/report/${k.reportTermIds.at(-1)}`} className="text-primary">
-                    Report card
-                  </Link>
-                )}
-              </div>
-            </Card>
-          ))}
+                {/* the two facts a parent checks, as pills — the same two, in the same place, every day */}
+                <p className="mt-4 flex flex-wrap gap-2">
+                  <span className={`${pill} ${k.today === "absent" ? "bg-danger-soft text-danger" : k.today ? "bg-success-soft text-success" : "bg-muted text-muted-foreground"}`}>
+                    {k.today === "absent" ? "Absent today" : k.today ? "✓ In school today" : "Not marked yet"}
+                  </span>
+                  <span className={`${pill} ${k.owingPesewas > 0 ? "bg-danger-soft text-danger" : "bg-success-soft text-success"}`} data-nums="">
+                    {k.owingPesewas > 0
+                      ? <>Owing {ghs(k.owingPesewas)}{due ? ` · due ${due}` : ""}</>
+                      : "Fees cleared ✓"}
+                  </span>
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {k.owingPesewas > 0 && (
+                    <Link href={`/fees?child=${k.id}`}
+                      className="inline-flex h-11 items-center justify-center rounded-full bg-primary px-5 text-[15px] font-semibold text-primary-foreground hover:bg-brand-strong">
+                      How to pay
+                    </Link>
+                  )}
+                  {reportTerm && (
+                    <Link href={`/students/${k.id}/report/${reportTerm}`}
+                      className="inline-flex h-11 items-center justify-center rounded-full border border-border bg-card px-5 text-[15px] font-semibold hover:bg-muted">
+                      Report card
+                    </Link>
+                  )}
+                </div>
+                <Link href={`/children/${k.id}`} className="mt-4 block text-[16px] font-medium text-primary">
+                  See everything about {k.firstName} →
+                </Link>
+              </Card>
+            );
+          })}
         </div>
       </div>
     );
@@ -131,11 +185,12 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
 
     return (
       <div className="max-w-2xl">
-        <PageHeader title={`Hi, ${me.firstName}`} sub={sub} />
-        <TermPulseBar school={school} />
+        <WelcomeHero role="student" name={me.firstName} schoolId={school.id} title={`Ready for today, ${me.firstName}?`}
+          line={`${cls2[0]?.name ?? "No class"}${me.admissionNo ? ` · Admission No ${me.admissionNo}` : ""} · lessons, homework and results below.`} />
+        <TermPulseBar school={school} slug={slug} />
 
-        {/* the student's own file card — personal AND official */}
-        <Card className="mb-5">
+        {/* the student's own file card — personal AND official (the phone hero already carries it) */}
+        <Card className="mb-5 max-sm:hidden">
           <div className="flex items-center gap-4">
             <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft text-lg font-semibold uppercase text-primary ring-2 ring-primary/25">
               {avatarUrl
@@ -153,7 +208,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
           </div>
         </Card>
 
-        <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatStrip className="mb-5">
           <Stat label="My attendance" value={attPct === null ? "—" : `${attPct}%`}
             tone={attPct !== null && attPct < 85 ? "danger" : "success"} />
           <Stat label="Homework waiting" value={String(overdue.length + pending.length)}
@@ -161,7 +216,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
           <Stat label="Results released" value={String(released.length)} />
           <Stat label="To acknowledge" value={String(unacked.length)}
             tone={unacked.length > 0 ? "danger" : "success"} />
-        </div>
+        </StatStrip>
 
         {/* what actually needs doing — the reason to open the app daily */}
         <Card className="mb-5 border-primary/25">
@@ -190,7 +245,12 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
                 </Link>
               </li>
             )}
-            {nothingWaiting && <li className="text-success">All caught up ✓ — nothing waiting on you.</li>}
+            {nothingWaiting && (
+              <li className="flex items-center gap-3 text-success">
+                <Spot name="empty-caught-up" size={56} />
+                All caught up ✓ — nothing waiting on you.
+              </li>
+            )}
           </ul>
         </Card>
 
@@ -210,7 +270,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
             <ul className="mt-2 space-y-1.5 text-sm">
               {released.length > 0 && term && (
                 <li><Link href={`/students/${me.id}/performance/${term.id}`}
-                  className="text-primary underline-offset-2 hover:underline">My results this term →</Link></li>
+                  data-tour="tab:Results" className="text-primary underline-offset-2 hover:underline">My results this term →</Link></li>
               )}
               <li><Link href="/attendance/register" className="text-primary underline-offset-2 hover:underline">My attendance record →</Link></li>
               <li><Link href="/homework" className="text-primary underline-offset-2 hover:underline">All my homework →</Link></li>
@@ -283,13 +343,16 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
     const fmt = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
     const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
     // a nudge stays visible only while its register is still unmarked today
-    const liveNudges = nudges.filter((n) =>
-      n.sentAt >= startOfDay && n.kind === "attendance" && n.refId && !marked.has(n.refId));
+    // a register nudge stays visible only while that register is still unmarked
+    // today; a scores nudge stays for the day it was sent
+    const liveNudges = nudges.filter((n) => n.sentAt >= startOfDay && n.refId
+      && (n.kind === "attendance" ? !marked.has(n.refId) : n.kind === "scores"));
 
     return (
       <div>
-        <PageHeader title={`Good day, ${user.name.split(" ")[0]}`} sub={sub} />
-        <TermPulseBar school={school} />
+        <WelcomeHero role="teacher" name={user.name} schoolId={school.id} title="Your classes today"
+          line="Mark the register, enter scores and set homework. Everything that needs you is below." />
+        <TermPulseBar school={school} slug={slug} />
         {!scope && (
           <p className="mb-4 text-sm text-muted-foreground">
             Your login isn&apos;t linked to a staff record yet — ask your admin to check your Staff File.
@@ -298,23 +361,35 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
 
         {liveNudges.map((n) => (
           <div key={n.id} className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/50 bg-warning-soft px-4 py-2.5 text-sm">
-            <span>📣 <b>{n.sentBy}</b>: the {clsName.get(n.refId!) ?? ""} register for today isn&apos;t marked yet.</span>
-            <Link href={`/attendance/${n.refId}`} className="font-medium text-primary">Mark it now →</Link>
+            {n.kind === "scores" ? (
+              <>
+                <span>📣 <b>{n.sentBy}</b>: the {clsName.get(n.refId!.split(":")[0]) ?? ""} · {S.subjectById.get(n.refId!.split(":")[1] ?? "")?.name ?? ""} scores are still missing.</span>
+                <Link href={`/assessment/${n.refId!.replace(":", "/")}`} className="font-medium text-primary">Enter them now →</Link>
+              </>
+            ) : (
+              <>
+                <span>📣 <b>{n.sentBy}</b>: the {clsName.get(n.refId!) ?? ""} register for today isn&apos;t marked yet.</span>
+                <Link href={`/attendance/${n.refId}`} className="font-medium text-primary">Mark it now →</Link>
+              </>
+            )}
           </div>
         ))}
 
         {homerooms.length > 0 && (
           <>
             <h2 className="mb-2.5 text-sm font-semibold">My register{homerooms.length === 1 ? "" : "s"}</h2>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            {/* the teacher's one job at 7:30 — the tinted card with the register book */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
               {homerooms.map((c) => (
-                <Link key={c.id} href={`/attendance/${c.id}`}>
-                  <Card className={marked.has(c.id) ? "border-success/40" : "border-warning/50"}>
-                    <p className="font-medium">{c.name}</p>
-                    <p className={`mt-1 text-sm ${marked.has(c.id) ? "text-success" : "font-medium text-warning"}`}>
-                      {marked.has(c.id) ? "Register saved ✓" : "Mark register →"}
-                    </p>
-                  </Card>
+                <Link key={c.id} href={`/attendance/${c.id}`}
+                  className={`relative flex min-h-[96px] flex-col justify-end overflow-hidden rounded-lg p-4 pr-24 shadow-[var(--shadow-sm)] transition-transform hover:-translate-y-0.5 ${
+                    marked.has(c.id) ? "bg-success-soft text-success" : "bg-brand-container text-on-brand-container"}`}>
+                  <Spot name="spot-register" size={88} className="absolute -right-3 -top-3 opacity-95" />
+                  <span className="relative font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] opacity-75">Register</span>
+                  <span className="relative text-[17px] font-semibold leading-tight">{c.name}</span>
+                  <span className="relative mt-0.5 text-[13.5px] font-medium">
+                    {marked.has(c.id) ? "Saved ✓" : "Not marked yet — tap to mark →"}
+                  </span>
                 </Link>
               ))}
             </div>
@@ -366,10 +441,9 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
 
   // ── admin (and platform_admin visiting): the 90-second morning check ──
   const today = new Date().toISOString().slice(0, 10);
-  const [[st], [sf], allCls, attToday, fees, anns, evts, rosters] = await Promise.all([
+  const [[st], allCls, attToday, fees, anns, evts, rosters] = await Promise.all([
     db.select({ n: sql<number>`count(*)` }).from(students)
       .where(and(eq(students.schoolId, school.id), eq(students.status, "active"))),
-    db.select({ n: sql<number>`count(*)` }).from(staff).where(eq(staff.schoolId, school.id)),
     db.select().from(classes).where(eq(classes.schoolId, school.id)),
     db.select({
       classId: attendanceRecords.classId,
@@ -393,10 +467,19 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
       .where(and(eq(students.schoolId, school.id), eq(students.status, "active")))
       .groupBy(students.classId),
   ]);
-  const [[feeItemCount], [invitedTeachers]] = await Promise.all([
+  const S = await getStructure(school.id);
+  const [[feeItemCount], [invitedTeachers], entered] = await Promise.all([
     db.select({ n: sql<number>`count(*)` }).from(feeItems).where(eq(feeItems.schoolId, school.id)),
     db.select({ n: sql<number>`count(*)` }).from(staff)
       .where(and(eq(staff.schoolId, school.id), sql`${staff.userId} is not null`)),
+    term
+      ? db.select({
+          classId: componentScores.classId, subjectId: componentScores.subjectId,
+          n: sql<number>`count(distinct ${componentScores.studentId})`,
+        }).from(componentScores)
+          .where(and(eq(componentScores.schoolId, school.id), eq(componentScores.termId, term.id)))
+          .groupBy(componentScores.classId, componentScores.subjectId)
+      : [],
   ]);
   const docSign = (school.settings as { docSign?: { headSigKey?: string; adminSigKey?: string } }).docSign ?? {};
   const setupItems = [
@@ -404,9 +487,10 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
     { key: "students", label: "Add your first students", href: "/students", done: Number(st.n) > 0 },
     { key: "colour", label: "Pick your school colour", href: "/settings?tab=school", done: !!school.branding.primaryColor },
     { key: "signature", label: "Collect the head teacher's signature", href: "/settings?tab=school", done: !!(docSign.headSigKey || docSign.adminSigKey) },
-    { key: "fees", label: "Set the fee catalog", href: "/fees/setup", done: Number(feeItemCount.n) > 0 },
+    { key: "fees", label: "Enter this term's fees", href: "/fees/setup", done: Number(feeItemCount.n) > 0 },
     { key: "teachers", label: "Invite your teachers", href: "/staff", done: Number(invitedTeachers.n) > 0 },
-  ];
+  // installed and trained by SchoolSpec: we did these, so they are done
+  ].map((i) => ({ ...i, done: i.done || school.installation === "done" }));
   const f = fees[0];
   const rosterN = new Map(rosters.map((r) => [r.classId, Number(r.n)]));
   const attByClass = new Map(attToday.map((a) => [a.classId, a]));
@@ -414,11 +498,29 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
   const presentToday = attToday.reduce((a, r) => a + Number(r.present), 0);
   const totalToday = attToday.reduce((a, r) => a + Number(r.total), 0);
   const outstanding = Number(f.billed) - Number(f.paid);
+  // a "sheet" is one class × subject that takes scores (preschool is skills-based);
+  // it is missing while fewer children have a mark than sit in the class
+  const enteredN = new Map(entered.map((e) => [`${e.classId}:${e.subjectId}`, Number(e.n)]));
+  const sheets = allCls.flatMap((c) => S.sectionOfClass(c) === "preschool" || !(rosterN.get(c.id) ?? 0) ? []
+    : S.effectiveSubjectIds(c.id).map((subjectId) => ({ classId: c.id, subjectId })));
+  const missing = sheets.filter((x) => (enteredN.get(`${x.classId}:${x.subjectId}`) ?? 0) < (rosterN.get(x.classId) ?? 0));
+
+  const billed = Number(f.paid) + outstanding;
+  const unmarked = Math.max(0, allCls.length - markedCount);
+  const needs = [
+    unmarked > 0 && term && { href: "/attendance", what: `${unmarked} register${unmarked === 1 ? "" : "s"} not marked`,
+      why: "Parents of absent children are not told until the register is saved.", go: "Remind the teachers" },
+    outstanding > 0 && { href: "/fees?tab=reminders", what: `GHS ${(outstanding / 100).toLocaleString()} still owed`,
+      why: "Send a reminder to every parent who is past the due date.", go: "Send reminders" },
+    missing.length > 0 && { href: "/assessment/matrix", what: `${missing.length} score sheet${missing.length === 1 ? "" : "s"} missing`,
+      why: "Report cards cannot go out until every sheet is entered.", go: "See which ones" },
+  ].filter((n): n is { href: string; what: string; why: string; go: string } => !!n);
 
   return (
     <div>
-      <PageHeader title="Dashboard" sub={sub} />
-      <TermPulseBar school={school} />
+      <WelcomeHero role="admin" name={user.name} schoolId={school.id} title={`Welcome back to ${school.name}`}
+        line={school.branding.motto || "What needs you today is below, most urgent first."} />
+      <TermPulseBar school={school} slug={slug} admin />
       {!term && (
         <Card className="mb-6">
           <p className="font-medium">First things first</p>
@@ -428,15 +530,46 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
           </p>
         </Card>
       )}
-      <SetupChecklist schoolName={school.name} items={setupItems} />
+      <SetupChecklist schoolName={school.name} items={setupItems}
+        installation={school.installation === "none" ? "offer" : installing(school) ? "arranged" : null} />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Active students" value={String(st.n)} />
-        <Stat label="Present today" value={totalToday ? `${presentToday}/${totalToday}` : "—"}
+      <StatStrip className="mb-0">
+        <Stat label="Active students" value={String(st.n)} icon={<Users size={18} />}
+          hint={`in ${allCls.length} class${allCls.length === 1 ? "" : "es"}`} />
+        <Stat label="Present today" value={totalToday ? `${presentToday}/${totalToday}` : "—"} icon={<ClipboardCheck size={18} />}
+          hint={totalToday ? `${Math.round((presentToday / totalToday) * 100)}% of those marked are in school` : "No register saved yet today"}
           tone={totalToday && presentToday / totalToday < 0.85 ? "danger" : "default"} />
-        <Stat label="Collected this term" value={`GHS ${(Number(f.paid) / 100).toLocaleString()}`} tone="success" />
-        <Stat label="Outstanding" value={`GHS ${(outstanding / 100).toLocaleString()}`}
+        <Stat label="Collected this term" value={`GHS ${(Number(f.paid) / 100).toLocaleString()}`} tone="success" icon={<Wallet size={18} />}
+          hint={billed > 0 ? `${Math.round((Number(f.paid) / billed) * 100)}% of what was billed` : "No bills created yet"} />
+        <Stat label="Outstanding" value={`GHS ${(outstanding / 100).toLocaleString()}`} icon={<WalletCards size={18} />}
+          hint={outstanding > 0 ? `${Math.round((outstanding / billed) * 100)}% still to collect` : "Nothing owed"}
           tone={outstanding > 0 ? "danger" : "success"} />
+      </StatStrip>
+
+      {/* what needs a decision today, most urgent first; each one goes straight to where it is fixed */}
+      {needs.length > 0 && (
+        <>
+          <SectionHead title={<span className="flex items-center gap-2"><CircleAlert size={17} className="text-warning" /> Needs you today</span>}
+            sub={`${needs.length} thing${needs.length === 1 ? "" : "s"}`} className="mt-5" />
+          <RowList>
+            {needs.map((n, i) => (
+              <Row key={n.href} href={n.href}
+                lead={<span className="flex h-10 w-10 items-center justify-center rounded-full bg-warning-soft text-[15px] font-bold text-warning" data-nums="">{i + 1}</span>}
+                title={n.what} sub={n.why}
+                trailing={<span className={btnCls + " h-8 px-3 text-[13px] max-sm:hidden"}>{n.go}</span>} />
+            ))}
+          </RowList>
+        </>
+      )}
+
+      {/* quick actions: big, coloured, with the art — where the eye lands */}
+      <SectionHead title="Quick actions" className="mt-5" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <Tile href="/students/new" label="Add a student" hint="Admission in two minutes" spot="spot-add-student" tone="brand" />
+        <Tile href="/attendance" label="Mark attendance" hint={`${markedCount} of ${allCls.length} registers in`} spot="spot-register" tone="success" />
+        <Tile href="/comms" label="Message parents" hint="Notice, SMS or WhatsApp" spot="spot-megaphone" tone="warning" />
+        <Tile href="/fees" label="Take a payment" hint="Cash, MoMo or bank" spot="spot-receipt" tone="soft" />
+        <Tile href="/assessment/matrix" label="Check scores" hint={missing.length ? `${missing.length} sheet${missing.length === 1 ? "" : "s"} missing` : "Every sheet is in"} spot="spot-report-card" tone="danger" className="max-sm:col-span-2" />
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
@@ -475,12 +608,45 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
         </Card>
 
         <div className="space-y-4">
+          {term && sheets.length > 0 && (
+            <Card>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold">Scores still missing</h2>
+                <span className="text-[14px] text-muted-foreground" data-nums="">{missing.length} of {sheets.length} sheets</span>
+              </div>
+              {missing.length === 0 && <p className="mt-1 text-[14px] text-success">Every sheet is complete ✓</p>}
+              <ul className="mt-2 space-y-2">
+                {missing.slice(0, 5).map((x) => {
+                  const teacher = S.staffById.get(S.teacherFor(x.classId, x.subjectId) ?? "");
+                  return (
+                    <li key={`${x.classId}:${x.subjectId}`} className="flex items-center justify-between gap-2 text-[14px]">
+                      <Link href={`/assessment/${x.classId}/${x.subjectId}`} className="min-w-0 truncate font-medium text-primary hover:underline">
+                        {S.classById.get(x.classId)?.name} · {S.subjectById.get(x.subjectId)?.name}
+                      </Link>
+                      <form action={remindScoreTeacher.bind(null, slug)} className="shrink-0">
+                        <input type="hidden" name="classId" value={x.classId} />
+                        <input type="hidden" name="subjectId" value={x.subjectId} />
+                        <SubmitButton pendingText="Sending…" title={teacher ? `Text ${teacher.name}` : "No teacher allocated"}
+                          className="rounded-full border border-border px-3 py-1 text-[13px] font-medium hover:bg-muted">
+                          Remind the teacher
+                        </SubmitButton>
+                      </form>
+                    </li>
+                  );
+                })}
+              </ul>
+              {missing.length > 5 && (
+                <Link href="/assessment/matrix" className="mt-3 inline-block text-[14px] font-medium text-primary">
+                  All {missing.length} missing sheets →
+                </Link>
+              )}
+            </Card>
+          )}
           <Card>
-            <h2 className="font-semibold">Quick actions</h2>
+            <h2 className="flex items-center gap-2 font-semibold"><Upload size={15} className="text-muted-foreground" /> More to do</h2>
             <div className="mt-3 grid gap-2">
-              {[["/students/new", "Add a student"], ["/students/import", "Import students (CSV)"],
-                ["/comms", "Post an announcement"], ["/assessment/matrix", "Term closing status"],
-                ["/fees", "Fees & invoices"]].map(([href, label]) => (
+              {[["/students/import", "Import students from a sheet"], ["/staff", "Add a teacher"],
+                ["/billing", "Messaging balance and plan"]].map(([href, label]) => (
                 <Link key={href} href={href}
                   className="rounded-md border border-border px-3 py-2 text-[14px] font-medium transition-colors hover:border-border-strong hover:bg-muted">
                   {label}

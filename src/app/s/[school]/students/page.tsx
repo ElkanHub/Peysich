@@ -4,15 +4,15 @@ import { db } from "@/db";
 import { students, classes } from "@/db/schema";
 import { requireSchool, getTeacherScope } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
-import { DataTable, Empty, PageHeader, Stat, Tr, Td, Badge, btnGhostCls } from "@/ui/kit";
-import { Pagination, SearchBox, FilterSelect } from "@/ui/list-controls";
+import { DataTable, Empty, PageHeader, Stat, StatStrip, Tr, Td, Badge, Row, RowList, btnGhostCls, btnCls } from "@/ui/kit";
+import { Pagination, SearchBox, Filters } from "@/ui/list-controls";
 import { PER_PAGE } from "@/lib/utils";
-import { discardAdmission } from "./new/wizard-actions";
+import { discardAdmission } from "./new/actions";
 import { SubmitButton } from "@/ui/feedback";
 
 export default async function Students({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ page?: string; search?: string; classId?: string; status?: string; sex?: string }>;
+  searchParams: Promise<{ page?: string; search?: string; classId?: string; status?: string; sex?: string; issues?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
@@ -60,7 +60,6 @@ export default async function Students({ params, searchParams }: {
     isAdmin
       ? db.select({
           id: students.id, firstName: students.firstName, lastName: students.lastName,
-          step: students.admissionStep,
         }).from(students)
           .where(and(eq(students.schoolId, school.id), eq(students.status, "draft")))
       : [],
@@ -83,20 +82,35 @@ export default async function Students({ params, searchParams }: {
   return (
     <div>
       <PageHeader title={isAdmin ? "Students" : "My students"} sub={`${count} ${status}`}
-        action={isAdmin ? { href: "/admissions", label: "Admit student" } : undefined} />
+        action={isAdmin ? { href: "/students/new", label: "Add a student" } : undefined} />
+
+      {/* after an import: the rows that did not go in, straight from the URL */}
+      {isAdmin && sp.issues && (
+        <div className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-medium">These rows in the sheet need a look — fix them and import again.</p>
+            <Link href="/students" className="shrink-0 text-[13px] text-muted-foreground underline-offset-2 hover:underline">Dismiss</Link>
+          </div>
+          <ul className="mt-1.5 list-inside list-disc space-y-0.5">
+            {sp.issues.split("\n").map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+          <p className="mt-1.5 text-[13px] text-muted-foreground">Students already imported are skipped by admission number, so re-uploading the whole sheet is safe.</p>
+        </div>
+      )}
 
       {/* data at a glance + the actions an office actually reaches for */}
       {isAdmin && (
-        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatStrip>
           <Stat label="Active students" value={String(activeN)} />
           <Stat label="Boarders / day" value={`${boarderN} / ${activeN - boarderN}`} />
           <Stat label="Admissions in progress" value={String(drafts.length)} tone={drafts.length ? "warning" : undefined} />
           <Stat label="Alumni" value={String(tally("alumni"))} />
-        </div>
+        </StatStrip>
       )}
       {isAdmin && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          <Link href="/students/import" className={btnGhostCls}>Import from Excel</Link>
+        <div className="chip-row mb-4 flex flex-wrap gap-2">
+          <Link href="/students/import" className={btnGhostCls}>Import from a sheet</Link>
+          <Link href="/admissions" className={btnGhostCls}>Admissions</Link>
           <Link href="/settings/promotion" className={btnGhostCls}>Year-end promotion</Link>
           <Link href="/settings" className={btnGhostCls}>Classes & rooms</Link>
         </div>
@@ -104,15 +118,14 @@ export default async function Students({ params, searchParams }: {
 
       {drafts.length > 0 && (
         <div className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3">
-          <p className="text-sm font-medium">Admissions in progress</p>
+          <p className="text-sm font-medium">Started in Admissions, not yet saved</p>
           <ul className="mt-1.5 space-y-1 text-sm">
             {drafts.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2">
-                <span>{d.firstName} {d.lastName}
-                  <span className="ml-2 text-xs text-muted-foreground">stage {Math.min((d.step ?? 0) + 1, 7)} of 7</span></span>
+                <span>{d.firstName} {d.lastName}</span>
                 <span className="flex items-center gap-2">
                   <Link href={`/students/new?draft=${d.id}`}
-                    className="text-[14px] font-medium text-primary">Continue →</Link>
+                    className="text-[14px] font-medium text-primary">Finish →</Link>
                   <form action={discardAdmission.bind(null, slug, d.id)}>
                     <SubmitButton className="text-xs text-danger underline-offset-2 hover:underline">Discard</SubmitButton>
                   </form>
@@ -125,20 +138,37 @@ export default async function Students({ params, searchParams }: {
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchBox placeholder="Name or admission no…" />
-        <FilterSelect name="classId" allLabel="All classes"
-          options={cls.map((c) => ({ value: c.id, label: c.name }))} />
-        {isAdmin && (
-          <FilterSelect name="status" allLabel="Active"
-            options={[{ value: "alumni", label: "Alumni" }, { value: "left", label: "Left" }]} />
-        )}
-        <FilterSelect name="sex" allLabel="All"
-          options={[{ value: "male", label: "Male" }, { value: "female", label: "Female" }]} />
+        <Filters current={{ classId: classFilter, status: isAdmin ? sp.status : undefined, sex: sp.sex }} filters={[
+          { name: "classId", allLabel: "All classes", options: cls.map((c) => ({ value: c.id, label: c.name })) },
+          ...(isAdmin ? [{ name: "status", allLabel: "Active", options: [{ value: "alumni", label: "Alumni" }, { value: "left", label: "Left" }] }] : []),
+          { name: "sex", allLabel: "All", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }] },
+        ]} />
       </div>
 
       {rows.length === 0 ? (
-        <Empty title="No students found"
-          hint="Adjust the filters, admit your first student, or import your roster from Excel." />
-      ) : (
+        <Empty art={sp.search || classFilter || sp.sex ? "empty-search" : "empty-students"}
+          title={sp.search || classFilter || sp.sex ? "No students match" : "No students yet"}
+          hint={sp.search || classFilter || sp.sex
+            ? "Try another name, or clear the filters."
+            : "Admit your first student, or bring your whole roster in from Excel in one go."}
+          action={isAdmin && !(sp.search || classFilter || sp.sex) ? <>
+            <Link href="/students/new" className={btnCls}>Add a student</Link>
+            <Link href="/students/import" className={btnGhostCls}>Import a sheet</Link>
+          </> : undefined} />
+      ) : (<>
+        {/* phone: one row per student — the table below is desktop-only */}
+        <RowList className="md:hidden">
+          {rows.map((s) => (
+            <Row key={s.id} href={`/students/${s.id}`}
+              lead={photo.has(s.id)
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={photo.get(s.id)} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 rounded-full object-cover" />
+                : `${s.firstName[0]}${s.lastName[0]}`}
+              title={`${s.lastName}, ${s.firstName}`}
+              sub={<>{s.className ?? "No class"} · <span data-nums="">{s.admissionNo}</span>{s.boarding ? " · boarder" : ""}</>} />
+          ))}
+        </RowList>
+        <div className="max-md:hidden">
         <DataTable head={["Student", "Adm. No", "Sex", "Class", "Type", ""]}>
           {rows.map((s) => (
             <Tr key={s.id}>
@@ -164,7 +194,8 @@ export default async function Students({ params, searchParams }: {
             </Tr>
           ))}
         </DataTable>
-      )}
+        </div>
+      </>)}
       <Pagination page={page} count={Number(count)} />
     </div>
   );

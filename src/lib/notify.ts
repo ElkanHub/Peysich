@@ -1,7 +1,6 @@
 import { db } from "@/db";
-import { smsLog } from "@/db/schema";
+import { outbox } from "@/db/schema";
 import { uid } from "./utils";
-import { mnotifyConfigured, sendMnotify } from "./mnotify";
 
 /** Outbound messaging, always graceful: no key → email no-ops, SMS logs as
  *  "queued" with cost tracked (re-billable). Keys (HANDOFF.md §6–7) flip both live. */
@@ -15,7 +14,7 @@ export async function sendEmail(
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      from: `${fromName} <${process.env.EMAIL_FROM ?? "noreply@schoolspec.app"}>`,
+      from: `${fromName} <${process.env.EMAIL_FROM ?? "noreply@send.schoolspec.com"}>`,
       to, subject, html,
       attachments: attachments?.map((a) => ({ filename: a.filename, content: a.content.toString("base64") })),
     }),
@@ -23,21 +22,18 @@ export async function sendEmail(
   return { sent: res.ok };
 }
 
-/** Sends one SMS through mNotify and logs whether the provider accepted it. */
+/** @deprecated Thin shim over src/messaging/notify.ts (kind "custom"): the
+ *  text goes as given, priced and charged to the wallet like everything else.
+ *  New code calls notify() with a real kind. Returns the old status string. */
 export async function sendSms(opts: {
   schoolId: string; to: string; body: string; kind: string; senderId?: string;
 }) {
-  let status = "queued";
-  if (mnotifyConfigured()) {
-    try {
-      await sendMnotify(opts);
-      status = "sent";
-    } catch { status = "failed"; }
-  }
-  await db.insert(smsLog).values({
-    id: uid(), schoolId: opts.schoolId, to: opts.to, body: opts.body, kind: opts.kind, status,
+  const { notify } = await import("@/messaging/notify");
+  const r = await notify({
+    school: { id: opts.schoolId, name: "" }, to: { kind: "phone", phone: opts.to },
+    kind: "custom", vars: { text: opts.body }, senderId: opts.senderId, logKind: opts.kind,
   });
-  return status;
+  return r.status;
 }
 
 export async function sendSmsBatch(rows: Parameters<typeof sendSms>[0][]) {
@@ -46,7 +42,7 @@ export async function sendSmsBatch(rows: Parameters<typeof sendSms>[0][]) {
 
 /** Email blast to guardians — branded with the SCHOOL's name so a parent
  *  always knows which school is writing, sent via the platform address.
- *  Logged like SMS so the school sees what went out. */
+ *  Logged in the outbox like every send, so the school sees what went out. */
 export async function sendEmailBlast(rows: {
   schoolId: string; to: string; schoolName: string; subject: string; body: string;
 }[]) {
@@ -63,9 +59,9 @@ export async function sendEmailBlast(rows: {
         </p>
       </div>`;
     const { sent } = await sendEmail(r.to, r.subject, html, r.schoolName);
-    await db.insert(smsLog).values({
-      id: uid(), schoolId: r.schoolId, to: r.to, body: r.body,
-      kind: "email-blast", status: sent ? "sent" : "queued",
+    await db.insert(outbox).values({
+      id: uid(), schoolId: r.schoolId, to: r.to, body: r.body, channel: "email",
+      kind: "email-blast", status: sent ? "sent" : "failed", sentAt: sent ? new Date() : null,
     });
   }
 }

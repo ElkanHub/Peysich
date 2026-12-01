@@ -15,11 +15,15 @@ import {
   renameClass, deleteClass, updateRoom,
 } from "./structure-actions";
 import { updateTermDates, saveSchoolHours } from "./calendar-actions";
+import { reopenTermAction } from "../term-actions";
+import { termState } from "@/core/terms";
 import { updateMemberGrants, revokeTeamMember } from "./team-actions";
-import { AddTeamMember } from "./team";
+import { AddTeamMember, AccessPicker } from "./team";
+import { presetOf } from "./preset-of";
 import { adminAccess, user as userTable } from "@/db/schema";
-import { TAB_KEYS, FEE_ACTION_LABELS, type FeeActionKey } from "@/core/access-const";
-import { Field, PageHeader, Badge, Tabs, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { TAB_KEYS, FEE_ACTION_LABELS, ACCESS_PRESETS, type FeeActionKey } from "@/core/access-const";
+import Link from "next/link";
+import { Field, PageHeader, Badge, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import { GradingEditor } from "./grading";
 import { LogoUploader } from "./logo";
@@ -134,19 +138,24 @@ export default async function Settings({ params, searchParams }: {
 
   return (
     <div className="max-w-3xl space-y-3">
-      <PageHeader title="School Settings" sub="Every section opens on its own — find what you need, change it, close it" />
+      <PageHeader title="School settings" sub="Every section opens on its own — find what you need, change it, close it" />
 
       {err && ERR[err] && (
         <p className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{ERR[err]}</p>
       )}
 
       {/* one page, one job — settings split by decision, tab in the URL */}
-      <Tabs active={tab} tabs={[
-        { key: "academics", label: "Academics", href: "/settings" },
-        { key: "school", label: "School & identity", href: "/settings?tab=school" },
-        { key: "team", label: "Team & access", href: "/settings?tab=team" },
-        { key: "yearend", label: "Year end", href: "/settings?tab=yearend" },
-      ]} />
+      <nav className="chip-row mb-5 flex flex-wrap gap-1 border-b border-border">
+        {([["academics", "Academics", "/settings"], ["school", "School & identity", "/settings?tab=school"],
+          ["team", "People", "/settings?tab=team"], ["yearend", "End of year", "/settings?tab=yearend"]] as const)
+          .map(([key, label, href]) => (
+            <Link key={key} href={href}
+              className={`border-b-2 px-3.5 py-2 text-[14px] font-medium transition-colors ${tab === key
+                ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+              {label}
+            </Link>
+          ))}
+      </nav>
 
       {tab === "academics" && <>
       {/* ── 1 · academic calendar ── */}
@@ -162,40 +171,64 @@ export default async function Settings({ params, searchParams }: {
                 .sort((a, c) => a.startsAt.localeCompare(c.startsAt))
                 .map((t) => {
                   const weeks = termWeeks(t).length;
-                  const status = current?.id === t.id ? "active"
-                    : t.endsAt < today ? "past" : t.startsAt > today ? "upcoming" : "open";
+                  const status = termState(t, today);
                   return (
                     <form key={t.id} action={updateTermDates.bind(null, slug, t.id)}
-                      className="flex flex-wrap items-end gap-2 rounded-lg border border-border px-3 py-2.5">
-                      <span className="w-20 pb-2 text-sm font-medium">{t.name}</span>
+                      className="grid grid-cols-2 items-end gap-2 rounded-lg border border-border px-3 py-2.5 sm:flex sm:flex-wrap">
+                      <span className="col-span-2 flex items-center gap-2 text-sm font-medium sm:w-auto sm:pb-2">
+                        {t.name}
+                        <span className="sm:hidden">
+                          {status === "open" && <Badge tone="success">open</Badge>}
+                          {status === "ended" && <Badge tone="warning">ended</Badge>}
+                          {status === "closed" && <Badge tone="default">closed</Badge>}
+                          {status === "upcoming" && <Badge tone="brand">upcoming</Badge>}
+                        </span>
+                      </span>
                       <Field label="First day">
                         <input name="startsAt" type="date" defaultValue={t.startsAt} required className={inputCls} />
                       </Field>
                       <Field label="Last day">
                         <input name="endsAt" type="date" defaultValue={t.endsAt} required className={inputCls} />
                       </Field>
-                      <span className="pb-2.5 text-[13px] text-muted-foreground" data-nums="">{weeks} weeks</span>
-                      <span className="pb-2">
-                        {status === "active" && <Badge tone="success">active now</Badge>}
-                        {status === "past" && <Badge tone="default">ended</Badge>}
-                        {status === "upcoming" && <Badge tone="warning">upcoming</Badge>}
+                      <span className="text-[13px] text-muted-foreground sm:pb-2.5" data-nums="">{weeks} weeks</span>
+                      <span className="hidden sm:block sm:pb-2">
+                        {status === "open" && <Badge tone="success">open</Badge>}
+                        {status === "ended" && <Badge tone="warning">ended · close it from Home</Badge>}
+                        {status === "closed" && <Badge tone="default">closed · in Archives</Badge>}
+                        {status === "upcoming" && <Badge tone="brand">upcoming</Badge>}
                       </span>
-                      <SubmitButton className={btnGhostCls + " ml-auto"} pendingText="Saving…">Save dates</SubmitButton>
+                      {status !== "closed" && <SubmitButton className={btnGhostCls + " justify-self-end sm:ml-auto"} pendingText="Saving…">Save dates</SubmitButton>}
                     </form>
                   );
                 })}
             </div>
           </div>
         ))}
+        {tms.filter((t) => termState(t, today) === "closed").length > 0 && (
+          <details className="mb-4 rounded-lg border border-border px-3 py-2.5">
+            <summary className="cursor-pointer text-[14px] font-medium">Reopen a closed term for a correction</summary>
+            <p className="mt-1 text-[13px] text-muted-foreground">A reopened term leaves Archives until it is closed again. Every reopen is recorded with your name and the reason.</p>
+            {tms.filter((t) => termState(t, today) === "closed").sort((a, c) => c.startsAt.localeCompare(a.startsAt)).map((t) => (
+              <form key={t.id} action={reopenTermAction.bind(null, slug, t.id)} className="mt-2 flex flex-wrap items-end gap-2">
+                <span className="basis-full text-sm font-medium sm:w-36 sm:basis-auto sm:pb-2">{t.name} · {yrs.find((y) => y.id === t.yearId)?.name}</span>
+                <div className="min-w-0 flex-1 sm:flex-none"><Field label="Why"><input name="reason" required placeholder="a mark on one report card" className={inputCls + " sm:w-64"} /></Field></div>
+                <SubmitButton className={btnGhostCls} pendingText="Reopening…">Reopen</SubmitButton>
+              </form>
+            ))}
+          </details>
+        )}
         <p className="mb-4 text-[13.5px] text-muted-foreground">
-          The <b>active term</b> follows today&apos;s date automatically — when {current ? `${current.name} ends` : "a term ends"},
-          the next one takes over on its first day. No switch to remember.
+          A term <b>opens by itself on its first day</b> and runs to its last day. After that you have three weeks for
+          corrections, then you <b>close it from Home</b> and it goes to Archives. One term is open at a time.
         </p>
-        <form action={createYear.bind(null, slug)} className="grid grid-cols-3 gap-3 border-t border-border pt-4">
+        <form action={createYear.bind(null, slug)} className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-3">
           <Field label="New year name"><input name="name" placeholder="2027/2028" required className={inputCls} /></Field>
           <Field label="Starts"><input name="startsAt" type="date" required className={inputCls} /></Field>
           <Field label="Ends"><input name="endsAt" type="date" required className={inputCls} /></Field>
-          <SubmitButton className={btnCls + " col-span-3"}>Create year (3 terms auto-created — adjust their dates above)</SubmitButton>
+          <div className="sm:col-span-3">
+            <SubmitButton className={btnCls + " w-full sm:w-auto"}>Create year</SubmitButton>
+            <p className="mt-1.5 text-[13px] text-muted-foreground">Three terms are created with it — adjust their dates above.</p>
+          </div>
         </form>
       </Section>
 
@@ -221,55 +254,43 @@ export default async function Settings({ params, searchParams }: {
       {tab === "team" && <>
       {/* ── team & access ── */}
       <div id="team" />
-      <Section title="Team & access"
-        hint="Who can sign in on the school's side, and exactly which sections and money actions each member may touch">
+      <Section title="People who help run the school"
+        hint="Cashiers, bursars and office staff get their own login, limited to their job">
         <ul className="mb-5 space-y-3">
           {teamUsers.map((m) => {
             const g = grantOf.get(m.id);
             const self = m.id === user.id;
+            const preset = presetOf(g);
+            const presetLabel = preset === "full" ? "Full access" : preset === "custom" ? "Custom access"
+              : (ACCESS_PRESETS[preset]?.label ?? preset);
             return (
               <li key={m.id} className="rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="font-medium">{m.name}{self && <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">(you)</span>}</p>
-                    <p className="truncate text-[12.5px] text-muted-foreground">{m.username ?? m.email}</p>
+                    <p className="font-medium">{m.name}{self && <span className="ml-1.5 text-[13px] font-normal text-muted-foreground">(you)</span>}</p>
+                    <p className="truncate text-[13px] text-muted-foreground">{m.username ?? m.email}</p>
                   </div>
-                  {g
-                    ? <span className="max-w-[55%] text-right text-[12px] text-muted-foreground">
+                  <span className="text-right text-[14px]">
+                    <Badge tone={preset === "full" ? "success" : "default"}>{presetLabel}</Badge>
+                    {preset === "custom" && g && (
+                      <span className="mt-1 block max-w-[260px] text-[13px] text-muted-foreground">
                         {g.tabs.map((t) => TAB_KEYS.find((x) => x.key === t)?.label ?? t).join(" · ") || "no sections yet"}
                         {Object.values(g.fees).some(Boolean) && <span className="text-primary"> · money: {
                           (Object.keys(g.fees) as FeeActionKey[]).filter((k) => g.fees[k])
                             .map((k) => FEE_ACTION_LABELS[k].split(" (")[0].toLowerCase()).join(", ")}</span>}
                       </span>
-                    : <Badge tone="success">full access</Badge>}
+                    )}
+                  </span>
                 </div>
                 {!self && (
                   <details className="mt-2">
-                    <summary className="cursor-pointer text-[12.5px] font-medium text-primary">Change access…</summary>
+                    <summary className="cursor-pointer text-[14px] font-medium text-primary">Change access…</summary>
                     <form action={updateMemberGrants.bind(null, slug, m.id)} className="mt-2 rounded-md bg-muted/40 p-3">
-                      <label className="flex items-center gap-2 text-[13px] font-medium">
-                        <input type="checkbox" name="full" defaultChecked={!g} /> Full admin — everything, always
-                      </label>
-                      <p className="mb-2 mt-2 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground">…or only these sections</p>
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                        {TAB_KEYS.map((t) => (
-                          <label key={t.key} className="flex items-center gap-1.5 text-[13px]">
-                            <input type="checkbox" name={`tab_${t.key}`} defaultChecked={g?.tabs.includes(t.key)} /> {t.label}
-                          </label>
-                        ))}
-                      </div>
-                      <p className="mb-1 mt-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground">Money actions</p>
-                      <div className="grid gap-1.5 sm:grid-cols-2">
-                        {(Object.keys(FEE_ACTION_LABELS) as FeeActionKey[]).map((k) => (
-                          <label key={k} className="flex items-center gap-1.5 text-[13px]">
-                            <input type="checkbox" name={`fee_${k}`} defaultChecked={!!g?.fees[k]} /> {FEE_ACTION_LABELS[k]}
-                          </label>
-                        ))}
-                      </div>
+                      <AccessPicker initial={preset} grant={g} />
                       <div className="mt-3 flex items-center justify-between">
                         <SubmitButton className={btnCls} pendingText="Saving…">Save access</SubmitButton>
                         <SubmitButton formAction={revokeTeamMember.bind(null, slug, m.id)}
-                          className="text-[12.5px] font-medium text-danger underline-offset-2 hover:underline"
+                          className="text-[14px] font-medium text-danger underline-offset-2 hover:underline"
                           pendingText="Removing…">
                           Remove this login
                         </SubmitButton>
@@ -282,11 +303,7 @@ export default async function Settings({ params, searchParams }: {
           })}
         </ul>
         <div className="border-t border-border pt-4">
-          <p className="mb-2 text-[13px] font-semibold">Add a member</p>
-          <p className="mb-3 text-[12.5px] text-muted-foreground">
-            A cashier, bursar or registrar gets their own login limited to exactly what you tick —
-            anything else shows them who to ask. What each cashier collects is tracked by name.
-          </p>
+          <p className="mb-3 text-[15px] font-semibold">Add a person</p>
           <AddTeamMember slug={slug} />
         </div>
       </Section>
@@ -295,7 +312,7 @@ export default async function Settings({ params, searchParams }: {
 
       {tab === "academics" && <>
       {/* ── 3 · structure: levels & classes ── */}
-      <Section title="Structure — levels & classes"
+      <Section title="Classes"
         hint="The GES ladder your school runs, each level's classes, class teachers and rooms">
         <p className="mb-3 text-[14px] text-muted-foreground">
           Renames reflect everywhere instantly; removals are blocked while history depends on them.
@@ -303,7 +320,7 @@ export default async function Settings({ params, searchParams }: {
         {lvs.length === 0 ? (
           <form action={setupLevels.bind(null, slug)}>
             <p className="text-sm text-muted-foreground">Tick the levels your school runs — one class per level and the standard subject list are created for you.</p>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
+            <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
               {LEVEL_TEMPLATE.map(([code, name]) => (
                 <label key={code} className="flex items-center gap-2">
                   <input type="checkbox" name={`lv_${code}`} defaultChecked /> {name}
@@ -323,9 +340,9 @@ export default async function Settings({ params, searchParams }: {
                     return (
                       <div key={l.id} className="rounded-lg border border-border p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <form action={updateLevel.bind(null, slug, l.id)} className="flex flex-wrap items-center gap-2">
+                          <form action={updateLevel.bind(null, slug, l.id)} className="flex min-w-0 flex-wrap items-center gap-2">
                             <input name="name" defaultValue={l.name}
-                              className="w-36 rounded-md border border-border px-2 py-1 text-sm font-medium" />
+                              className="min-w-0 flex-1 rounded-md border border-border px-2 py-1.5 text-sm font-medium sm:w-36 sm:flex-none" />
                             <label className="flex items-center gap-1.5 text-[13px] text-muted-foreground"
                               title="Preschool levels use skills-based report cards instead of scored subjects">
                               <input type="checkbox" name="preschool" defaultChecked={l.preschool} /> skills-based reports
@@ -348,13 +365,13 @@ export default async function Settings({ params, searchParams }: {
                             const enrols = enrolsOf.get(c.id) ?? 0;
                             const removable = kids === 0 && enrols === 0;
                             return (
-                              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
+                              <div key={c.id} className="grid grid-cols-1 gap-2 rounded-md bg-muted/40 px-2.5 py-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
                                 <form action={renameClass.bind(null, slug, c.id)} className="flex items-center gap-1.5">
                                   <input name="name" defaultValue={c.name}
-                                    className="w-32 rounded-md border border-border px-2 py-1 text-xs" />
-                                  <SubmitButton className="rounded border border-border px-2 py-1 text-[12px] hover:bg-muted">Rename</SubmitButton>
+                                    className="min-w-0 flex-1 rounded-md border border-border px-2 py-1.5 text-[13px] sm:w-32 sm:flex-none sm:py-1 sm:text-xs" />
+                                  <SubmitButton className="rounded border border-border px-2 py-1.5 text-[12px] hover:bg-muted sm:py-1">Rename</SubmitButton>
                                 </form>
-                                <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                                <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
                                   <span data-nums="">{kids} students</span>
                                   <span>{tchs.find((t) => t.id === c.classTeacherId)?.name ?? "no class teacher"}</span>
                                   <form action={setClassRoom.bind(null, slug, c.id)} className="flex items-center gap-1">
@@ -380,7 +397,7 @@ export default async function Settings({ params, searchParams }: {
                           <form action={addClass.bind(null, slug)} className="flex items-center gap-1.5 pl-2.5">
                             <input type="hidden" name="levelId" value={l.id} />
                             <input name="name" placeholder={`${l.name} B`} required
-                              className="w-32 rounded-md border border-dashed border-border px-2 py-1 text-xs" />
+                              className="min-w-0 flex-1 rounded-md border border-dashed border-border px-2 py-1.5 text-[13px] sm:w-32 sm:flex-none sm:py-1 sm:text-xs" />
                             <SubmitButton className="rounded border border-border px-2 py-1 text-[12px] hover:bg-muted">+ Add class</SubmitButton>
                           </form>
                         </div>
@@ -390,7 +407,7 @@ export default async function Settings({ params, searchParams }: {
                 </div>
               </div>
             ))}
-            <form action={addLevel.bind(null, slug)} className="grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-4">
+            <form action={addLevel.bind(null, slug)} className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-4">
               <Field label="New level name">
                 <input name="name" required list="level-suggestions" placeholder="Basic 7 (B7)" className={inputCls} />
                 <datalist id="level-suggestions">
@@ -430,9 +447,9 @@ export default async function Settings({ params, searchParams }: {
             return (
               <li key={sub.id} className="py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <form action={renameSubject.bind(null, slug, sub.id)} className="flex items-center gap-1.5">
+                  <form action={renameSubject.bind(null, slug, sub.id)} className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-none">
                     <input name="name" defaultValue={sub.name}
-                      className="w-52 rounded-md border border-border px-2 py-1 text-sm" />
+                      className="min-w-0 flex-1 rounded-md border border-border px-2 py-1.5 text-sm sm:w-52 sm:flex-none sm:py-1" />
                     <SubmitButton className="rounded border border-border px-2 py-1 text-xs hover:bg-muted">Rename</SubmitButton>
                   </form>
                   <span className="flex items-center gap-2">
@@ -470,7 +487,7 @@ export default async function Settings({ params, searchParams }: {
           })}
         </ul>
         <form action={addSubject.bind(null, slug)} className="mt-3 flex items-end gap-2 border-t border-border pt-3">
-          <Field label="New subject"><input name="name" required placeholder="French" className={inputCls} /></Field>
+          <div className="min-w-0 flex-1 sm:flex-none"><Field label="New subject"><input name="name" required placeholder="French" className={inputCls} /></Field></div>
           <SubmitButton className={btnGhostCls}>Add subject</SubmitButton>
         </form>
         <p className="mt-3">
@@ -484,7 +501,7 @@ export default async function Settings({ params, searchParams }: {
 
       {tab === "academics" && <>
       {/* ── 5 · day plan ── */}
-      <Section title="Day plan & timetable"
+      <Section title="The school day"
         hint="Per section: teaching mode, the school day's periods and breaks, and section subjects">
         <p className="text-sm text-muted-foreground">
           Per section (Preschool · Primary · JHS): class-teacher vs subject-teaching mode, the
@@ -497,29 +514,15 @@ export default async function Settings({ params, searchParams }: {
       </>}
 
       {tab === "academics" && <>
-      {/* ── 6 · assessment scheme ── */}
-      <Section title="Assessment scheme"
-        hint="Name your class tests, set weights to 100, or shape the preschool skills list">
-        <p className="text-sm text-muted-foreground">
-          Per section: name your class tests and set their weights (they must total 100 with
-          the exam), or configure the preschool skills list and its rating scale. Score
-          sheets, publishing and report cards all follow this.
-        </p>
-        <a href="/settings/assessment" className={btnCls + " mt-3 inline-block"}>Open assessment scheme</a>
-      </Section>
-
-      </>}
-
-      {tab === "academics" && <>
       {/* ── 7 · rooms ── */}
-      <Section title="Rooms & facilities"
-        hint="Classrooms, labs and halls — seat counts feed enrolment capacity">
+      <Section title="Rooms"
+        hint="Classrooms, labs and halls">
         {rms.length > 0 && (
           <ul className="space-y-2">
             {rms.map((r) => (
               <li key={r.id} className="rounded-md border border-border px-3 py-2">
                 <form action={updateRoom.bind(null, slug, r.id)}
-                  className="grid grid-cols-2 items-end gap-2 sm:grid-cols-5">
+                  className="grid grid-cols-1 items-end gap-2 sm:grid-cols-5">
                   <Field label="Name"><input name="name" defaultValue={r.name} className={inputCls} /></Field>
                   <Field label="Type">
                     <select name="kind" defaultValue={r.kind} className={inputCls}>
@@ -539,7 +542,7 @@ export default async function Settings({ params, searchParams }: {
             ))}
           </ul>
         )}
-        <form action={addRoom.bind(null, slug)} className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-4">
+        <form action={addRoom.bind(null, slug)} className="mt-4 grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-4">
           <Field label="Room name"><input name="name" required placeholder="Science Lab" className={inputCls} /></Field>
           <Field label="Type">
             <select name="kind" className={inputCls}>
@@ -548,16 +551,22 @@ export default async function Settings({ params, searchParams }: {
           </Field>
           <Field label="Seats"><input name="capacity" type="number" min={1} placeholder="35" className={inputCls} /></Field>
           <Field label="Amenities / notes"><input name="notes" placeholder="Block B, upstairs" className={inputCls} /></Field>
-          <SubmitButton className={btnGhostCls + " col-span-2 sm:col-span-4"}>Add room</SubmitButton>
+          <SubmitButton className={btnGhostCls + " sm:col-span-4"}>Add room</SubmitButton>
         </form>
       </Section>
 
       </>}
 
       {tab === "academics" && <>
-      {/* ── 8 · grading ── */}
-      <Section title="Grading scale"
-        hint="CA/exam split and the grade bands printed on report cards">
+      {/* ── 6 · how marks become grades (tests & weights + the grade bands) ── */}
+      <Section title="How marks become grades"
+        hint="Which tests count and by how much, then the grade each score earns on the report card">
+        <p className="text-sm text-muted-foreground">
+          <b>Tests and weights</b> — per section, name the class tests and set their weights
+          (they must total 100 with the exam), or shape the preschool skills list.
+        </p>
+        <a href="/settings/assessment" className={btnGhostCls + " mt-2 inline-block"}>Edit tests &amp; weights</a>
+        <p className="mb-2 mt-5 border-t border-border pt-4 text-sm font-medium">Grade bands</p>
         <GradingEditor slug={slug}
           caWeight={scheme?.caWeight ?? 50} examWeight={scheme?.examWeight ?? 50}
           bands={scheme?.bands ?? [
@@ -574,7 +583,7 @@ export default async function Settings({ params, searchParams }: {
       {/* ── 9 · branding ── */}
       <Section title="Branding & identity"
         hint="Logo, colours, motto and contact lines — on reports, invoices, emails and SMS">
-        <form action={saveBranding.bind(null, slug)} className="grid grid-cols-2 gap-3">
+        <form action={saveBranding.bind(null, slug)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Motto"><input name="motto" defaultValue={b.motto} className={inputCls} /></Field>
           <Field label="School colour (reports, letters & receipts)">
             <SchoolColorPicker defaultValue={b.primaryColor || "#5E1D3E"} />
@@ -586,8 +595,9 @@ export default async function Settings({ params, searchParams }: {
           <Field label="Address"><input name="address" defaultValue={b.address} className={inputCls} /></Field>
           <Field label="Phone"><input name="phone" defaultValue={b.phone} className={inputCls} /></Field>
           <Field label="Email"><input name="email" defaultValue={b.email} className={inputCls} /></Field>
-          <Field label="SMS sender ID"><input name="smsSenderId" defaultValue={b.smsSenderId} maxLength={11} className={inputCls} /></Field>
-          <SubmitButton className={btnCls + " col-span-2"} pendingText="Saving…">Save branding</SubmitButton>
+          <Field label="The name parents see on SMS (11 letters max)"><input name="smsSenderId" defaultValue={b.smsSenderId} maxLength={11} className={inputCls} /></Field>
+          <Field label="Head's WhatsApp number (SchoolSpec writes here about the plan)"><input name="ownerPhone" type="tel" defaultValue={school.ownerPhone ?? ""} className={inputCls} /></Field>
+          <SubmitButton className={btnCls + " sm:col-span-2"} pendingText="Saving…">Save branding</SubmitButton>
         </form>
         <div className="mt-4"><LogoUploader slug={slug} enabled={r2Enabled} currentUrl={logoUrl} /></div>
       </Section>
@@ -652,13 +662,13 @@ export default async function Settings({ params, searchParams }: {
 
       {tab === "yearend" && <>
       {/* ── 11 · year end ── */}
-      <Section danger title="Year end — promotion"
-        hint="Move every class up, handle repeaters, graduate the top level, open the new year">
+      <Section danger title="Close the year"
+        hint="Move every class up, keep repeaters back, top-level leavers become past students, set next year's dates">
         <p className="text-sm text-muted-foreground">
-          Guided promotion: choose each class&apos;s destination, tick the students repeating,
-          graduate the top level, and open the new academic year — in one pass.
+          Close every term first. Then choose each class&apos;s destination, tick the students repeating,
+          enter next year&apos;s term dates, and the year goes to Archives with next year&apos;s Term 1 waiting to open.
         </p>
-        <a href="/settings/promotion" className={btnCls + " mt-3 inline-block bg-danger"}>Start year-end promotion</a>
+        <a href="/settings/promotion" className={btnCls + " mt-3 inline-block bg-danger"}>Close the year</a>
       </Section>
       </>}
     </div>

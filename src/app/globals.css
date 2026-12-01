@@ -18,16 +18,19 @@
   --on-brand-container: #2b0a1c; /* paired on-colour: cannot fail contrast */
   --brand-soft: #f7edf3;         /* primary quiet — the faintest wash */
 
-  /* canvas — warm, wine-biased neutrals */
-  --background: #fbfafb;
+  /* canvas — warm, wine-biased neutrals. The page sits a clear step darker
+     than the cards on it, so white surfaces lift off the ground instead of
+     blending into it; muted fills and borders are a step darker again so
+     they still read on both. */
+  --background: #eeeaed;
   --foreground: #191419;
   --card: #ffffff;
   --card-foreground: #191419;
-  --muted: #f0edef;
-  --muted-foreground: #6e6870;
-  --faint: #9c939b;
-  --border: #e9e4e8;
-  --border-strong: #d6cfd4;
+  --muted: #e6e1e5;
+  --muted-foreground: #645e66;
+  --faint: #938a92;
+  --border: #dbd4d9;
+  --border-strong: #c6bdc4;
 
   /* ink chrome (sidebar / topbars) — SchoolSpec's fixed mark, never reseeds */
   --ink: #1a1218;
@@ -48,7 +51,16 @@
   --danger: #c81e1e;
   --danger-soft: #fbe2e2;
 
-  --radius: 10px;
+  /* kraft — the exercise-book paper the risograph art is printed on; a fixed
+     colour in both themes, like the printed report card */
+  --kraft: #e8dfd0;
+  --on-kraft: #2b0a1c;
+
+  /* Corners: a slight curve, not a soft one. Every rounded-* utility reads
+     from the scale below, so this one number sets the feel of the whole app.
+     Phones (below md) take a rounder curve — surfaces read as objects under a
+     thumb, not as cells in a grid. */
+  --radius: 5px;
   --shadow-sm: 0 1px 2px rgb(43 10 28 / 0.06);
   --shadow-md: 0 2px 8px -2px rgb(43 10 28 / 0.10), 0 1px 2px rgb(43 10 28 / 0.06);
   --shadow-lg: 0 12px 32px -8px rgb(43 10 28 / 0.18);
@@ -102,6 +114,8 @@
   --color-ink-text: var(--ink-text);
   --color-ink-text-strong: var(--ink-text-strong);
   --color-ink-active: var(--ink-active);
+  --color-kraft: var(--kraft);
+  --color-on-kraft: var(--on-kraft);
   --color-ring: var(--ring);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
@@ -109,8 +123,12 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 4px);
+  --radius-lg: calc(var(--radius) + 1px);
+  --radius-xl: calc(var(--radius) + 3px);
+  --radius-2xl: calc(var(--radius) + 5px);
+  --radius-3xl: calc(var(--radius) + 7px);
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
@@ -173,6 +191,13 @@ table, [data-nums] { font-variant-numeric: tabular-nums; }
 *::-webkit-scrollbar { height: 8px; width: 8px; }
 *::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; }
 
+/* Buttons, chips, badges and toggles were capsules (rounded-full). They take
+   the same slight curve as everything else. Anything with rounded-full and
+   padding is one of those; a bare rounded-full — an avatar, a dot, a progress
+   bar — has no padding and stays round. */
+.rounded-full[class*=" px-"], .rounded-full[class*=" p-"],
+.rounded-full[class^="px-"], .rounded-full[class^="p-"] { border-radius: var(--radius-md); }
+
 /* consistent focus everywhere */
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
 
@@ -189,29 +214,103 @@ table, [data-nums] { font-variant-numeric: tabular-nums; }
   body { background: #fff; }
 }
 
-/* ── Marketing — the drafting-paper language (landing page only) ────────
-   Kraft exercise-book ground with a squared grid, hand-lettered
-   marginalia, typewriter controls with a hard offset shadow. Scoped to
-   .mk-* so the app's own kit is untouched. */
-.mk-paper {
-  background-color: #E8DFD0;
-  background-image: linear-gradient(rgba(70,40,40,.11) 1px, transparent 1px),
-                    linear-gradient(90deg, rgba(70,40,40,.11) 1px, transparent 1px);
-  background-size: 22px 22px;
+/* -- Landing: the card-on-ground language (landing page only) ----------
+   Assembly tokens, rounder corners, pill buttons. Scoped to .lp-* so the
+   app's radius rule (padded rounded-full -> radius-md) stays untouched. */
+.lp-wrap { max-width: 1240px; margin: 0 auto; }
+.mk-wrap { max-width: 1240px; margin: 0 auto; padding-left: 28px; padding-right: 28px; } /* the footer's measure */
+.lp-eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--primary); }
+.lp-btn, .lp-btn-ghost { display: inline-flex; align-items: center; justify-content: center; height: 46px; padding: 0 22px;
+  border-radius: 9999px; font-size: 15px; font-weight: 600; white-space: nowrap; transition: background-color .15s, transform .1s; }
+.lp-btn { background: var(--primary); color: var(--primary-foreground); }
+.lp-btn:hover { background: var(--brand-strong); }
+.lp-btn-ghost { border: 1px solid var(--border-strong); background: var(--card); color: var(--foreground); }
+.lp-btn-ghost:hover { background: var(--muted); }
+.lp-btn:active, .lp-btn-ghost:active { transform: scale(.98); }
+@media (prefers-reduced-motion: reduce) { .lp-btn, .lp-btn-ghost { transition: none; } }
+/* blog posts: rendered Markdown in the card */
+.lp-prose { font-size: 17.5px; line-height: 1.65; color: var(--foreground); }
+.lp-prose h2 { font-size: 26px; font-weight: 600; letter-spacing: -.025em; line-height: 1.15; margin: 2em 0 .5em; text-wrap: balance; }
+.lp-prose h3 { font-size: 20px; font-weight: 600; margin: 1.6em 0 .4em; }
+.lp-prose p { margin: 0 0 1.1em; }
+.lp-prose ul { list-style: disc; margin: 0 0 1.2em; padding-left: 1.4em; }
+.lp-prose ol { list-style: decimal; margin: 0 0 1.2em; padding-left: 1.4em; }
+.lp-prose li { margin: .35em 0; }
+.lp-prose blockquote { margin: 1.2em 0; border-left: 4px solid var(--primary); background: var(--brand-soft); border-radius: 0 16px 16px 0; padding: .8em 1.1em; font-size: 16.5px; }
+.lp-prose blockquote p { margin: 0; }
+.lp-prose strong { font-weight: 600; }
+.lp-prose em { font-style: italic; }
+.lp-prose a { color: var(--primary); text-decoration: underline; text-underline-offset: 4px; }
+.lp-prose hr { border: 0; border-top: 1px solid var(--border); margin: 2em 0; }
+.lp-prose img { max-width: 100%; border-radius: 16px; box-shadow: var(--shadow-md); }
+
+/* ── Phones (below md) ─────────────────────────────────────────────────────
+   The phone language: rounder surfaces, chip rows that scroll instead of
+   wrapping, and the DataTable fallback for lists that have no phone rows
+   of their own yet. Above md nothing here applies. */
+@media (width < 48rem) {
+  :root, .light-scope { --radius: 12px; }
+
+  /* a grid cell's default min-width is "auto": one wide table inside a card
+     inside a grid makes the whole page scroll sideways. Cells shrink instead,
+     and the table scrolls inside its own card. The main column also clips
+     anything that still overflows, so the page itself never pans. */
+  .grid > * { min-width: 0; }
+  main { overflow-x: clip; }
+
+  /* a row of chips never wraps on a phone: it scrolls sideways, snapping,
+     with the scrollbar hidden. On wider screens the same row wraps. */
+  .chip-row { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; -ms-overflow-style: none; padding-bottom: 2px; }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .chip-row > * { flex: none; scroll-snap-align: start; white-space: nowrap; }
+
+  /* a DataTable without phone rows: each row becomes a card of "Header:
+     value" lines (the header comes from Td's data-label, set by DataTable).
+     Pages that render their own <Row>s hide the table instead. */
+  .data-table { overflow-x: visible; background: transparent; box-shadow: none; }
+  .data-table thead { display: none; }
+  .data-table table, .data-table tbody, .data-table tr, .data-table td { display: block; width: 100%; min-width: 0; }
+  .data-table tr { height: auto; padding: 12px 16px; margin-bottom: 8px; border: 0; border-radius: var(--radius-lg); background: var(--card); box-shadow: var(--shadow-sm); }
+  .data-table td { padding: 3px 0; }
+  .data-table td[data-label]:not([data-label=""])::before {
+    content: attr(data-label) ": ";
+    color: var(--muted-foreground);
+    font-weight: 500;
+  }
+  .data-table td:empty { display: none; }
 }
-.mk-wrap { max-width: 1240px; margin: 0 auto; padding-left: 28px; padding-right: 28px; }
-.mk-hand { font-family: var(--font-hand), cursive; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: #5f5359; }
-.mk-hand-u { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
-.mk-btn { display: inline-flex; align-items: stretch; border: 1px solid #221a22; background: #fff; color: #221a22;
-  font-family: var(--font-mono); font-size: 13px; box-shadow: 3px 3px 0 #221a22; transition: transform .12s, box-shadow .12s; }
-.mk-btn:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 #221a22; }
-.mk-btn i { width: 34px; display: flex; align-items: center; justify-content: center; background: #E58A2E; color: #fff; font-style: normal; border-right: 1px solid #221a22; }
-.mk-btn span { padding: 10px 16px; display: flex; align-items: center; white-space: nowrap; }
-.mk-btn-solid { background: #5E1D3E; color: #fff; border-color: #3d1128; box-shadow: 3px 3px 0 #3d1128; }
-.mk-btn-solid:hover { box-shadow: 4px 4px 0 #3d1128; }
-.mk-btn-solid i { border-color: #3d1128; }
-/* the riso frame's paper-grain veil (placeholder and art alike) */
-.riso::after { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen; opacity: .35;
-  background-image: radial-gradient(rgba(232,223,208,.28) .7px, transparent .8px); background-size: 4px 4px; }
-.riso-ph { background: radial-gradient(120% 80% at 30% 20%, #7a3a5c 0, #5E1D3E 45%, #3d1128 100%); }
-@media (prefers-reduced-motion: reduce) { .mk-btn { transition: none; } }
+
+/* ── Textbook reader ───────────────────────────────────────────────────────
+   Read-only: nothing on a page can be selected, dragged or long-pressed,
+   and the whole reader disappears from print. The page turn is one 3D
+   rotation around the sheet's left edge. */
+.book-reader { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.book-reader img { -webkit-user-drag: none; }
+.book-page { font-size: var(--page-font, 18px); line-height: 1.6; }
+.book-prose h2 { font-size: 1.5em; font-weight: 600; letter-spacing: -.025em; line-height: 1.15; margin: 0 0 .6em; text-wrap: balance; }
+.book-prose h3 { font-size: 1.15em; font-weight: 600; margin: 1.2em 0 .4em; }
+.book-prose p { margin: 0 0 .9em; }
+.book-prose ul { list-style: disc; margin: 0 0 1em; padding-left: 1.3em; }
+.book-prose ol { list-style: decimal; margin: 0 0 1em; padding-left: 1.3em; }
+.book-prose li { margin: .3em 0; }
+.book-prose blockquote { margin: 1em 0; border-left: 4px solid var(--primary); background: var(--brand-soft); border-radius: 0 14px 14px 0; padding: .7em 1em; }
+.book-prose blockquote p { margin: 0; }
+.book-prose strong { font-weight: 650; }
+.book-prose a { color: var(--primary); text-decoration: underline; text-underline-offset: 4px; }
+.book-prose pre { margin: 0 0 1em; overflow-x: auto; border-radius: 12px; background: var(--ink); color: var(--ink-text-strong); padding: .9em 1em; font-size: .85em; line-height: 1.5; }
+.book-prose code { font-family: var(--font-geist-mono), monospace; font-size: .9em; }
+.book-prose :not(pre) > code { background: var(--muted); border-radius: 5px; padding: .1em .35em; }
+.book-prose table { width: 100%; border-collapse: collapse; margin: 0 0 1em; font-size: .92em; }
+.book-prose th, .book-prose td { border: 1px solid var(--border); padding: .4em .6em; text-align: left; }
+.book-prose th { background: var(--muted); font-weight: 600; }
+.book-prose hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
+.flip-stage { min-height: min(78dvh, 820px); }
+.flip-fwd { transform-origin: left center; animation: flip-fwd .62s cubic-bezier(.4, 0, .2, 1) forwards; backface-visibility: hidden; }
+.flip-back { transform-origin: left center; animation: flip-back .62s cubic-bezier(.4, 0, .2, 1) forwards; backface-visibility: hidden; }
+.flip-shade { background: linear-gradient(90deg, rgb(0 0 0 / 0), rgb(0 0 0 / .18)); animation: flip-shade .62s ease forwards; }
+@keyframes flip-fwd { from { transform: rotateY(0deg); } to { transform: rotateY(-180deg); } }
+@keyframes flip-back { from { transform: rotateY(-180deg); } to { transform: rotateY(0deg); } }
+@keyframes flip-shade { from { opacity: 0; } 50% { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .flip-fwd, .flip-back { animation-duration: .01s; } }
+.print-only { display: none; }
+@media print { .book-reader > * { display: none !important; } .book-reader .print-only { display: block !important; } }

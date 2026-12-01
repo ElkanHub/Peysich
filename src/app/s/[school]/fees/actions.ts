@@ -5,22 +5,24 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import {
   feeTypes, feeItems, feeInvoices, students, guardians, studentGuardians,
-  scholarships, studentScholarships, feeAdjustments, smsLog, schools,
+  scholarships, studentScholarships, feeAdjustments, schools,
 } from "@/db/schema";
 import { requireModule, getCurrentTerm } from "@/core/school-context";
+import { requireWritableTerm } from "@/core/terms";
 import { canFeeAction, type FeeActionKey } from "@/core/access";
 import { invalidateSchool } from "@/core/tenant";
 import { uid } from "@/lib/utils";
+import { withFlash } from "@/lib/flash";
 import {
-  generateInvoicesForTerm, recordPaymentFor, voidPaymentFor, overdueInvoices,
+  generateInvoicesForTerm, recordPaymentFor, voidPaymentFor, overdueInvoices, sendReceiptSms,
 } from "@/modules/fees/engine";
-import { getFeesConfig } from "@/modules/fees/config";
+import { getFeesConfig, getRemindersSent, confirmTail, ghs } from "@/modules/fees/config";
 
 /** Gate: signed-in fees admin AND granted this money action (Team & access). */
 async function requireFees(slug: string, action?: FeeActionKey) {
   const ctx = await requireModule(slug, "fees", ["admin"]);
   if (action && !(await canFeeAction(ctx.school.id, ctx.user.id, ctx.user.role, action)))
-    redirect(`/fees?err=notallowed`);
+    redirect(withFlash("/fees", "Your access doesn't cover that money action — ask a full admin under Settings → Team & access.", { error: true }));
   return ctx;
 }
 
@@ -31,6 +33,12 @@ const touch = (extra?: string) => {
 };
 
 // ── settings ───────────────────────────────────────────────────────────
+/** The term new money records into, or back to the page with the reason. */
+async function writableOr(school: { id: string; status: string }, back: string) {
+  try { return await requireWritableTerm(school); }
+  catch (e) { redirect(withFlash(back, (e as Error).message, { error: true })); }
+}
+
 export async function saveFeesSettings(slug: string, f: FormData) {
   const { school } = await requireFees(slug, "catalog");
   const settings = {
@@ -81,8 +89,7 @@ export async function deleteFeeType(slug: string, typeId: string) {
 // ── catalog: amounts per level ─────────────────────────────────────────
 export async function saveFeeItem(slug: string, f: FormData) {
   const { school } = await requireFees(slug, "catalog");
-  const term = await getCurrentTerm(school.id);
-  if (!term) redirect(`/fees/setup?flash=error`);
+  const term = await writableOr(school, "/fees/setup");
   const feeTypeId = String(f.get("feeTypeId"));
   const levelId = String(f.get("levelId"));
   const amount = Math.round(Number(f.get("amountGhs")) * 100);
@@ -106,8 +113,8 @@ export async function saveFeeItem(slug: string, f: FormData) {
 /** Start the new term from the previous one — amounts copy, then adjust. */
 export async function copyItemsFromTerm(slug: string, fromTermId: string) {
   const { school } = await requireFees(slug, "catalog");
-  const term = await getCurrentTerm(school.id);
-  if (!term || fromTermId === term.id) redirect(`/fees/setup?flash=error`);
+  const term = await writableOr(school, "/fees/setup");
+  if (fromTermId === term.id) redirect(`/fees/setup?flash=error`);
   const src = await db.select().from(feeItems).where(and(
     eq(feeItems.schoolId, school.id), eq(feeItems.termId, fromTermId)));
   for (const it of src) {
@@ -172,8 +179,7 @@ export async function setTransportRider(slug: string, studentId: string, f: Form
 
 export async function addAdjustment(slug: string, studentId: string, f: FormData) {
   const { school, user } = await requireFees(slug, "catalog");
-  const term = await getCurrentTerm(school.id);
-  if (!term) redirect(`/students/${studentId}?tab=fees&flash=error`);
+  const term = await writableOr(school, `/students/${studentId}?tab=fees`);
   const amount = Math.round(Number(f.get("amountGhs")) * 100);
   const reason = String(f.get("reason") ?? "").trim();
   if (!amount || !reason) redirect(`/students/${studentId}?tab=fees&flash=error`);
@@ -209,57 +215,85 @@ export async function addAdjustment(slug: string, studentId: string, f: FormData
 }
 
 // ── generation ─────────────────────────────────────────────────────────
+/** Create this term's bills, then tell each parent by SMS. */
 export async function generateInvoices(slug: string) {
   const { school, user } = await requireFees(slug, "generate");
-  const term = await getCurrentTerm(school.id);
-  if (!term) redirect(`/fees?flash=error`);
+  const term = await writableOr(school, "/fees");
   const r = await generateInvoicesForTerm(school, term.id, user.id);
   touch();
-  redirect(`/fees?flash=${r.created ? "done" : "saved"}`);
+  if (!r.created) redirect(withFlash("/fees", "Every child already has a bill for this term. Nothing new to create."));
+  const gs = await db.select({ id: guardians.id, phone: guardians.phone, sid: studentGuardians.studentId, isPrimary: studentGuardians.isPrimary })
+    .from(studentGuardians)
+    .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
+    .where(inArray(studentGuardians.studentId, r.bills.map((b) => b.studentId)));
+  const confirm = confirmTail(getFeesConfig(school.settings));
+  const { notifyMany, sentSentence } = await import("@/messaging/notify");
+  const seen = new Set<string>();
+  const sms = await notifyMany(school, r.bills.flatMap((b) => {
+    const g = gs.find((x) => x.sid === b.studentId && x.isPrimary) ?? gs.find((x) => x.sid === b.studentId);
+    if (!g || seen.has(g.phone)) return [];
+    seen.add(g.phone);
+    return [{
+      to: { kind: "guardian" as const, id: g.id }, kind: "bill" as const, url: "/fees",
+      vars: { term: term.name, amount: ghs(b.total), due: b.dueDate, confirm },
+    }];
+  }));
+  redirect(withFlash("/fees", `${r.created} bill${r.created === 1 ? "" : "s"} created. ${sentSentence(sms) || "Parents told."}`));
 }
 
 // ── collection ─────────────────────────────────────────────────────────
 export async function recordPayment(slug: string, invoiceId: string, f: FormData) {
   const { school, user } = await requireFees(slug, "record");
   const amount = Math.round(Number(f.get("amountGhs")) * 100);
+  const method = String(f.get("method") || "cash");
+  const reference = String(f.get("reference") || "").trim();
+  const back = `/fees/invoice/${invoiceId}`;
+  if (!(amount > 0)) redirect(withFlash(back, "Type an amount above zero — nothing was saved.", { error: true }));
+  if (method !== "cash" && !reference)
+    redirect(withFlash(back, `A ${method === "momo" ? "MoMo" : "bank"} payment needs its reference — nothing was saved.`, { error: true }));
   const r = await recordPaymentFor(school, {
-    invoiceId, amountPesewas: amount,
-    method: String(f.get("method") || "cash"),
-    reference: String(f.get("reference") || "") || undefined,
+    invoiceId, amountPesewas: amount, method,
+    reference: reference || undefined,
     note: String(f.get("note") || "") || undefined,
     byUserId: user.id,
   });
-  touch(`/fees/invoice/${invoiceId}`);
-  if (!r) redirect(`/fees/invoice/${invoiceId}?flash=error`);
-  redirect(`/fees/receipt/${r.paymentId}?flash=done`);
+  touch(back);
+  if (!r) redirect(withFlash(back, "That bill could not be found — nothing was saved.", { error: true }));
+  const texted = await sendReceiptSms(school, { ...r, amountPesewas: amount });
+  redirect(withFlash(`/fees/receipt/${r.paymentId}`,
+    `Payment of ${ghs(amount)} saved. ${!texted ? "No phone on file, so no receipt SMS."
+      : texted.held ? `Receipt SMS to ${texted.name} not sent — not enough messaging balance. Top up under Billing.`
+        : `Receipt SMS sent to ${texted.name}.`}`));
 }
 
 export async function voidPayment(slug: string, paymentId: string) {
   const { school, user } = await requireFees(slug, "voidPay");
   const ok = await voidPaymentFor(school, paymentId, user.id);
   touch(`/fees/receipt/${paymentId}`);
-  redirect(`/fees/receipt/${paymentId}?flash=${ok ? "done" : "error"}`);
+  redirect(withFlash(`/fees/receipt/${paymentId}`,
+    ok ? "Receipt voided. The money is back on the child's balance." : "That receipt is already void.", { error: !ok }));
 }
 
 // ── papers out ─────────────────────────────────────────────────────────
-/** Email this exact invoice, as a PDF, to every guardian with an email. */
+/** Send this exact invoice to the child's family: the PDF by email and on
+ *  Telegram, a ping on WhatsApp or SMS saying it has arrived, and in the app. */
 export async function emailInvoice(slug: string, invoiceId: string) {
   const { school } = await requireFees(slug);
-  const { loadInvoiceDoc, guardianEmailsFor } = await import("@/modules/fees/docs");
+  const { loadInvoiceDoc } = await import("@/modules/fees/docs");
   const d = await loadInvoiceDoc(school, invoiceId);
-  if (!d) redirect(`/fees?flash=error`);
-  const to = await guardianEmailsFor(school.id, d.student.id);
-  if (!to.length) redirect(`/fees/invoice/${invoiceId}?err=noemail`);
-  const { invoicePdfBuffer } = await import("@/modules/fees/pdf");
-  const { sendEmail } = await import("@/lib/notify");
-  const pdf = await invoicePdfBuffer(d);
+  if (!d) redirect(withFlash("/fees", "That bill could not be found.", { error: true }));
+  const gs = await db.select({ id: guardians.id }).from(studentGuardians)
+    .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
+    .where(eq(studentGuardians.studentId, d.student.id));
+  if (!gs.length) redirect(withFlash(`/fees/invoice/${invoiceId}`, "No guardian is linked to this child yet — add one under Guardians first.", { error: true }));
   const cfg = getFeesConfig(school.settings);
+  const balance = (Math.max(0, d.invoice.totalPesewas - d.invoice.paidPesewas) / 100).toFixed(2);
   const html = `
     <div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto">
       <h2 style="margin:0 0 4px">${school.name}</h2>
       <p style="margin:0 0 14px;color:#6b7280;font-size:13px">Fee invoice for ${d.student.firstName} ${d.student.lastName} — ${d.termName}, ${d.yearName}</p>
       <p style="font-size:15px">The attached PDF is the full invoice, exactly as it prints at the school.
-        Balance due: <b>GHS ${(Math.max(0, d.invoice.totalPesewas - d.invoice.paidPesewas) / 100).toFixed(2)}</b>${d.invoice.dueDate ? ` by <b>${d.invoice.dueDate}</b>` : ""}.</p>
+        Balance due: <b>GHS ${balance}</b>${d.invoice.dueDate ? ` by <b>${d.invoice.dueDate}</b>` : ""}.</p>
       <div style="border:1.5px solid #b45309;border-radius:8px;padding:12px;font-size:13px;margin:14px 0">
         <b style="color:#b45309">⚠ Before you send money electronically:</b> confirm any payment number with the school
         ${cfg.confirmPhone ? `by calling <b>${cfg.confirmPhone}</b>` : "directly"} first. ${school.name} never changes its
@@ -267,39 +301,49 @@ export async function emailInvoice(slug: string, invoiceId: string) {
       </div>
       <p style="color:#9aa1ab;font-size:12px">Sent by ${school.name} via SchoolSpec.</p>
     </div>`;
-  let sentAny = false;
-  for (const g of to) {
-    const { sent } = await sendEmail(g.email, `${school.name} — fee invoice (${d.termName})`, html,
-      school.name, [{ filename: `${(d.invoice.invoiceNo ?? "invoice").replace(/\s/g, "-")}.pdf`, content: pdf }]);
-    sentAny = sentAny || sent;
-    await db.insert(smsLog).values({
-      id: uid(), schoolId: school.id, to: g.email, body: `Invoice ${d.invoice.invoiceNo ?? ""} · ${d.termName}`,
-      kind: "invoice-email", status: sent ? "sent" : "queued",
-    });
-  }
+  const { notifyMany, sentSentence } = await import("@/messaging/notify");
+  const { schoolUrl } = await import("@/messaging/render");
+  const r = await notifyMany(school, gs.map((g) => ({
+    to: { kind: "guardian" as const, id: g.id }, kind: "invoice_ready" as const,
+    vars: { child: `${d.student.firstName} ${d.student.lastName}`, term: d.termName, amount: balance, due: d.invoice.dueDate ? `, due ${d.invoice.dueDate}` : "" },
+    url: "/fees", link: schoolUrl(slug, "/fees"),
+    doc: { kind: "invoice" as const, id: invoiceId, name: `${(d.invoice.invoiceNo ?? "invoice").replace(/\s/g, "-")}.pdf` },
+    email: { subject: `${school.name} — fee invoice (${d.termName})`, html },
+  })));
   touch(`/fees/invoice/${invoiceId}`);
-  redirect(`/fees/invoice/${invoiceId}?flash=done`);
+  const reached = r.sent + r.free;
+  redirect(withFlash(`/fees/invoice/${invoiceId}`,
+    reached ? `Invoice sent. ${sentSentence(r, "parents")}` : "Nobody could be reached — no phone, email or Telegram on the guardian records.", { error: !reached }));
 }
 
-/** Reminder SMS to guardians of OVERDUE invoices, confirm-number included. */
 export async function sendFeeReminders(slug: string) {
   const { school } = await requireFees(slug);
   const term = await getCurrentTerm(school.id);
-  if (!term) redirect(`/fees?flash=error`);
+  const back = "/fees?tab=reminders";
+  if (!term) redirect(withFlash(back, "No current term — set one under Settings first.", { error: true }));
+  const last = getRemindersSent(school.settings);
+  if (last && last.at.toDateString() === new Date().toDateString())
+    redirect(withFlash(back, "Reminders already went out today. Try again tomorrow.", { error: true }));
   const today = new Date().toISOString().slice(0, 10);
   const due = await overdueInvoices(school.id, term.id, today);
-  if (!due.length) redirect(`/fees?flash=done`);
-  const gs = await db.select({ phone: guardians.phone, sid: studentGuardians.studentId })
+  if (!due.length) redirect(withFlash(back, "Nobody is past the due date — no reminders to send."));
+  const gs = await db.select({ id: guardians.id, sid: studentGuardians.studentId })
     .from(studentGuardians)
     .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
     .where(inArray(studentGuardians.studentId, due.map((i) => i.studentId)));
   const balance = new Map(due.map((i) => [i.studentId, i.totalPesewas - i.paidPesewas]));
-  const cfg = getFeesConfig(school.settings);
-  const { sendSmsBatch } = await import("@/lib/notify");
-  await sendSmsBatch(gs.map((g) => ({
-    schoolId: school.id, to: g.phone, kind: "fees", senderId: school.branding.smsSenderId,
-    body: `${school.name}: fees of GHS ${((balance.get(g.sid) ?? 0) / 100).toFixed(2)} are past due. Please settle at the office${cfg.confirmPhone ? ` — confirm payment numbers on ${cfg.confirmPhone}` : ""}.`,
+  const confirm = confirmTail(getFeesConfig(school.settings));
+  const { notifyMany, sentSentence } = await import("@/messaging/notify");
+  const sms = await notifyMany(school, gs.map((g) => ({
+    to: { kind: "guardian" as const, id: g.id }, kind: "reminder" as const, url: "/fees",
+    vars: { amount: ((balance.get(g.sid) ?? 0) / 100).toFixed(2), confirm },
   })));
+  if (!sms.sent && !sms.free) redirect(withFlash(back, sentSentence(sms) || "Nobody has a phone on file — no reminders sent.", { error: true }));
+  const at = new Date();
+  await db.update(schools).set({
+    settings: { ...(school.settings as Record<string, unknown>), feeRemindersSent: { at: at.toISOString(), n: sms.sent } },
+  }).where(eq(schools.id, school.id));
+  invalidateSchool(slug);
   touch();
-  redirect(`/fees?flash=done`);
+  redirect(withFlash(back, `Sent at ${at.toTimeString().slice(0, 5)}: ${sentSentence(sms)}`));
 }
