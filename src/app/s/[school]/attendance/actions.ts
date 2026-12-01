@@ -88,7 +88,7 @@ export async function saveRegister(slug: string, classId: string, f: FormData) {
 }
 
 /** Admin nudge: "the register isn't marked yet" — SMS/email to the class
- *  teacher (real once Arkesel/Resend keys exist, queued meanwhile) AND a
+ *  teacher (real once mNotify/Resend keys exist, queued meanwhile) AND a
  *  banner on their dashboard until the register is saved. */
 export async function remindClassTeacher(slug: string, classId: string, f?: FormData) {
   const { school, user } = await requireModule(slug, "attendance", ["admin"]);

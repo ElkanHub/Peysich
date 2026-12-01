@@ -52,7 +52,7 @@ export default function DPA() {
       <P>If SchoolSpec becomes aware of a personal data breach affecting a school’s data, it tells the school’s administrators without undue delay and within 72 hours, with what is known: what happened, whose data, the likely effect, what we have done and what we suggest. We help the school with any notification the Act requires, and we keep a record of every breach.</P>
 
       <H2>7. Sub-processors</H2>
-      <P>The school authorises SchoolSpec to use the providers listed in the <A href="/legal/privacy#who-sees">privacy policy</A> (Vercel, Neon, Cloudflare, Arkesel, Resend, Paystack, and Google for optional sign-in). Each is bound by a written contract that imposes duties at least as protective as this agreement. We tell the school’s administrators by email at least 30 days before adding or replacing one; a school that objects on reasonable data-protection grounds may cancel under the terms without penalty.</P>
+      <P>The school authorises SchoolSpec to use the providers listed in the <A href="/legal/privacy#who-sees">privacy policy</A> (Vercel, Neon, Cloudflare, mNotify, Resend, Paystack, and Google for optional sign-in). Each is bound by a written contract that imposes duties at least as protective as this agreement. We tell the school’s administrators by email at least 30 days before adding or replacing one; a school that objects on reasonable data-protection grounds may cancel under the terms without penalty.</P>
 
       <H2>8. Return and deletion</H2>
       <Ul items={[

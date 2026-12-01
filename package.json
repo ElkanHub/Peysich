@@ -12,6 +12,7 @@
     "check:proxy": "tsx src/proxy.check.mts",
     "check:messaging": "tsx src/messaging/route.check.mts",
     "check:billing": "tsx src/core/billing.check.mts",
+    "check:mnotify": "tsx src/messaging/providers/mnotify.check.mts",
     "check:terms": "tsx src/core/terms.check.mts",
     "check:books": "tsx src/lib/books.check.mts",
     "db:generate": "drizzle-kit generate",

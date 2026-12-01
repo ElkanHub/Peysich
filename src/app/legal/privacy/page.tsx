@@ -62,7 +62,7 @@ export default function Privacy() {
         ["Vercel", "Runs the application", "Global network; functions in the EU", "Every request passes through it; nothing is stored at rest"],
         ["Neon", "The database", "Frankfurt, Germany", "All records"],
         ["Cloudflare R2", "File storage", "Cloudflare network", "Photos, crests, signatures, uploaded documents, PDFs"],
-        ["Arkesel", "Sends SMS", "Ghana", "The phone number and the text of each SMS"],
+        ["mNotify", "Sends SMS", "Ghana", "The phone number and the text of each SMS"],
         ["Resend", "Sends email", "USA / EU", "The address and the text of each email"],
         ["Paystack", "Takes the school’s subscription payment", "Nigeria / Ghana", "The payer’s card or mobile-money details — never seen by us"],
         ["Google", "Optional 'Continue with Google’ sign-in", "Global", "Your Google email and name, only if you choose that button"],
