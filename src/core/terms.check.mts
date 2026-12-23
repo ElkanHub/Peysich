@@ -28,7 +28,7 @@ assert.match(whyNotWritable(open, "2026-05-01"), /ended on 2 April/);
 const closed = { ...open, closedAt: new Date("2026-04-10") };
 assert.equal(termState(closed, "2026-03-01"), "closed");
 assert.equal(termWritable(closed, "2026-03-01"), false);
-assert.match(whyNotWritable(closed), /is closed/);
+assert.match(whyNotWritable(closed, "2026-05-01"), /is closed/);
 
 // the subscription gates writing: trial, active and past-due (inside grace) may write
 assert.deepEqual(["trial", "active", "past_due", "suspended", "expired"].map(schoolWritable), [true, true, true, false, false]);

@@ -31,7 +31,7 @@ async function audience(schoolId: string) {
  *  text is typed (the text decides the SMS parts, not the split). */
 export async function parentReach(school: NotifySchool) {
   const tos = (await audience(school.id)).map((id) => ({ kind: "guardian" as const, id }));
-  const [env, people, balance] = await Promise.all([routeEnv(), loadRecipients(school.id, tos), getBalance(school.id)]);
+  const [env, people, balance] = await Promise.all([routeEnv(school.id), loadRecipients(school.id, tos), getBalance(school.id)]);
   // `sms` false = mNotify not set up yet: nobody is charged, the free channels still go
   const reach = { smsPing: 0, smsFull: 0, free: 0, nobody: 0, balance, smsPrice: env.smsPrice, smsOn: env.sms };
   for (const r of people.values()) {

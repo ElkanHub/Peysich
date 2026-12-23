@@ -15,10 +15,11 @@ const BUNDLES = [20, 50, 100, 200];
  *  and a confirm that repeats the numbers before money leaves. Short of
  *  balance, the button becomes "Send and top up": everyone on Telegram or the
  *  app gets it now, the SMS wait, and paying sends them by themselves. */
-export function BlastForm({ action, schoolName, reach, emails }: {
+export function BlastForm({ action, schoolName, reach, emails, initial = "" }: {
+  /** a message already written, to check and send */ initial?: string;
   action: (f: FormData) => void | Promise<void>; schoolName: string; reach: ParentReach; emails: number;
 }) {
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(initial);
   const [viaSms, setViaSms] = useState(true);
   const [viaEmail, setViaEmail] = useState(false);
   // the same two texts notify() sends: the ping with a link, and the whole text for phone-only parents

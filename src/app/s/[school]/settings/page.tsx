@@ -1,3 +1,5 @@
+import { TestDateCard } from "./test-date-card";
+import { schoolToday } from "@/core/clock";
 import { eq, and, sql } from "drizzle-orm";
 import { ChevronDown } from "lucide-react";
 import { db } from "@/db";
@@ -133,7 +135,7 @@ export default async function Settings({ params, searchParams }: {
   const groups = ["Preschool", "Primary", "Junior High", "Other"]
     .map((g) => ({ g, ls: lvs.filter((l) => groupOf(l) === g) }))
     .filter(({ ls }) => ls.length > 0);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
   const yearsSorted = [...yrs].sort((a, c) => c.startsAt.localeCompare(a.startsAt));
 
   return (
@@ -158,6 +160,7 @@ export default async function Settings({ params, searchParams }: {
       </nav>
 
       {tab === "academics" && <>
+      {school.isTest && <TestDateCard slug={slug} school={school} />}
       {/* ── 1 · academic calendar ── */}
       <Section title="Academic calendar" defaultOpen={!current}
         hint="Years, terms and their start/end dates — the active term, week numbers and registers follow these">
@@ -221,13 +224,14 @@ export default async function Settings({ params, searchParams }: {
           A term <b>opens by itself on its first day</b> and runs to its last day. After that you have three weeks for
           corrections, then you <b>close it from Home</b> and it goes to Archives. One term is open at a time.
         </p>
+        <p className="mb-4 text-[14px]"><Link href="/calendar/plan" className="font-medium text-primary">Set the mid-term break, exams and when scores are due →</Link></p>
         <form action={createYear.bind(null, slug)} className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-3">
           <Field label="New year name"><input name="name" placeholder="2027/2028" required className={inputCls} /></Field>
           <Field label="Starts"><input name="startsAt" type="date" required className={inputCls} /></Field>
           <Field label="Ends"><input name="endsAt" type="date" required className={inputCls} /></Field>
           <div className="sm:col-span-3">
             <SubmitButton className={btnCls + " w-full sm:w-auto"}>Create year</SubmitButton>
-            <p className="mt-1.5 text-[13px] text-muted-foreground">Three terms are created with it — adjust their dates above.</p>
+            <p className="mt-1.5 text-[13px] text-muted-foreground">Three terms are created with it, with holidays between them. Adjust their dates above.</p>
           </div>
         </form>
       </Section>

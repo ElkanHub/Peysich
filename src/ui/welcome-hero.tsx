@@ -1,6 +1,7 @@
+import { schoolTodayById } from "@/core/clock";
 import { CalendarDays } from "lucide-react";
 import { getCurrentTerm } from "@/core/school-context";
-import { todayIso, weekOfTerm } from "@/core/calendar";
+import { realToday, weekOfTerm } from "@/core/calendar";
 import { greeting, pickHero, type HeroRole } from "@/lib/hero";
 
 /** The top of every dashboard: a greeting by the time of day, who it is for,
@@ -11,7 +12,7 @@ export async function WelcomeHero({ role, name, title, line, schoolId }: {
   role: HeroRole; name: string; title: string; line: string; schoolId?: string;
 }) {
   const term = schoolId ? await getCurrentTerm(schoolId) : null;
-  const today = todayIso();
+  const today = schoolId ? await schoolTodayById(schoolId) : realToday();
   const week = term ? weekOfTerm(term, today) : null;
   const date = new Date(today + "T12:00:00Z")
     .toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });

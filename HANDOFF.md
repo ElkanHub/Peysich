@@ -92,3 +92,16 @@ redeploy, subdomain mode takes over automatically — no code changes.
 - Before going live: switch `PAYSTACK_SECRET_KEY` (and the public key) in Vercel to the **live** keys; the settings card shows which keys are in.
 - The rule lives in `src/core/money-scope.ts` (`pnpm run check:money`).
 
+## The term plan and test dates
+
+- **Term plan** (`term_dates`, `/calendar/plan`): PTA, mid-term break, exams, scores due, report cards out. The
+  rules are pure functions in `src/core/term-phase.ts` (`pnpm run check:plan`): the phase of the term, what Home
+  asks for, the reminders. `getHolidayMap` treats the break as days off, so registers, badges and the record book follow it.
+- **"Today" for a school** is `schoolToday(school)` in `src/core/clock.ts`, never `new Date()`. It is the real date,
+  except for a test school (`schools.is_test`) with `settings.testDate` set.
+- **Moving a test school**: School settings → Academics → Test date. Terms open and close to match
+  (`src/core/test-clock.ts`). No SMS, email or Telegram leaves while a test date is on.
+- **Test schools never message strangers.** Even on the real date, SMS and email go only to `settings.testContacts`
+  (same card). Enforced when a message is routed and again when the outbox sends.
+- A score sheet counts as finished when every child has an **exam** mark.
+- `src/db/demo-year.sql` adds St. Mary's 2026/2027 with a full Term 1. It only adds, and running it twice changes nothing.

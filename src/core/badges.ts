@@ -1,7 +1,9 @@
+import { schoolTodayById } from "./clock";
 import { and, eq, sql, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { classes, students, staff, assignments, submissions, feeInvoices } from "@/db/schema";
 import { getCurrentTerm, getTeacherScope } from "./school-context";
+import { isSchoolDay } from "./term-plan";
 
 /** Attention counts for the sidebar, keyed by nav href. Only things a person
  *  should act on TODAY earn a badge — registers not yet in, admissions and
@@ -11,8 +13,11 @@ import { getCurrentTerm, getTeacherScope } from "./school-context";
 export async function getNavBadges(
   schoolId: string, role: string, userId: string,
 ): Promise<Record<string, number>> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await schoolTodayById(schoolId);
   const badges: Record<string, number> = {};
+  // registers only count on a school day of an open term
+  const t0 = await getCurrentTerm(schoolId);
+  const registerDay = !!t0 && t0.state === "open" && today >= t0.startsAt && today <= t0.endsAt && await isSchoolDay(schoolId, today);
 
   if (role === "admin") {
     const [[unmarked], [drafts], [staffDrafts], term] = await Promise.all([
@@ -27,13 +32,13 @@ export async function getNavBadges(
         .where(and(eq(staff.schoolId, schoolId), eq(staff.status, "draft"))),
       getCurrentTerm(schoolId),
     ]);
-    badges["/attendance"] = Number(unmarked.n);
+    badges["/attendance"] = registerDay ? Number(unmarked.n) : 0;
     badges["/students"] = Number(drafts.n);
     badges["/staff"] = Number(staffDrafts.n);
     if (term) {
       const [owing] = await db.select({ n: sql<number>`count(*)` }).from(feeInvoices)
         .where(and(eq(feeInvoices.schoolId, schoolId), eq(feeInvoices.termId, term.id),
-          sql`${feeInvoices.paidPesewas} < ${feeInvoices.totalPesewas}`));
+          sql`${feeInvoices.paidPesewas} < ${feeInvoices.totalPesewas}`, sql`${feeInvoices.dueDate} < ${today}`)); // past due, as Home counts it
       badges["/fees"] = Number(owing.n);
     }
     return badges;
@@ -59,7 +64,7 @@ export async function getNavBadges(
             .where(and(eq(assignments.schoolId, schoolId), inArray(assignments.classId, myClasses)))
         : [{ n: 0 }],
     ]);
-    badges["/attendance"] = Number(unmarked.n);
+    badges["/attendance"] = registerDay ? Number(unmarked.n) : 0;
     badges["/homework"] = Number(toMark.n);
   }
 

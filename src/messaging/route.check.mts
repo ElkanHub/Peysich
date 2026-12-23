@@ -32,6 +32,14 @@ assert.equal(p[0].price, 5);
 assert.deepEqual(p[0].meta, {});
 assert.ok(p[0].body.includes("St. Mary's"));
 
+// a test school writes only to its own test contacts, and to nobody on a test date
+const limit = { allow: new Set(["0593371288"]), silent: false };
+assert.equal(route(absence, { ...none, phone: "0241234567" }, { ...env, limit }).length, 0);
+assert.equal(channels(route(absence, { ...none, phone: "+233 59 337 1288" }, { ...env, limit })), "sms");
+assert.equal(route(absence, { ...none, phone: "0593371288" }, { ...env, limit: { ...limit, silent: true } }).length, 0);
+// a reminder from the term plan never costs the school
+assert.equal(channels(route({ ...absence, freeOnly: true }, { ...none, phone: "0241234567", telegram: "99" }, env)), "telegram");
+
 // the shared sender says SchoolSpec, so the text names the school — added when it doesn't already
 assert.equal(withSchoolName("Fees are due Friday.", "St. Mary's"), "St. Mary's: Fees are due Friday.");
 assert.equal(withSchoolName("St. Mary's: fees are due.", "St. Mary's"), "St. Mary's: fees are due.");

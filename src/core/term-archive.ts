@@ -1,3 +1,5 @@
+import { getPlan } from "./term-plan";
+import { PLAN_WORDS } from "./term-phase";
 import { and, eq, gte, lte, inArray, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
@@ -237,12 +239,14 @@ const COLLECTORS: Record<string, (sid: string, t: Term, n: N) => Promise<Section
   },
 
   async calendar(sid, t, n) {
-    const [ev, hs] = await Promise.all([
+    const [plan, ev, hs] = await Promise.all([
+      getPlan(t.id),
       db.select().from(events).where(and(eq(events.schoolId, sid), inWindow(events.startsAt, t))),
       db.select().from(holidays).where(and(eq(holidays.schoolId, sid), gte(holidays.date, t.startsAt), lte(holidays.date, t.endsAt))),
     ]);
     const rows = [
       ...ev.map((e) => ({ date: stamp(e.startsAt), what: e.title, to: e.classId ? n.classOf(e.classId) : "Whole school", _classId: e.classId ?? undefined })),
+      ...plan.map((p) => ({ date: p.startsOn, what: `${PLAN_WORDS[p.kind].label}${p.endsOn > p.startsOn ? ` (to ${p.endsOn})` : ""}`, to: "Whole school" })),
       ...hs.map((h) => ({ date: h.date, what: `Holiday: ${h.name}`, to: "Whole school" })),
     ].sort((a, b) => a.date.localeCompare(b.date));
     return { key: "calendar", title: "Calendar", columns: [["date", "When"], ["what", "What"], ["to", "For"]], rows };

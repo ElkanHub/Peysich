@@ -1,4 +1,5 @@
 "use server";
+import { schoolToday } from "@/core/clock";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -34,7 +35,7 @@ async function guard(slug: string, classId: string, subjectId: string, component
   if (!schoolWritable(school.status)) return { error: "The school's subscription has ended. Scores are kept and readable; renew to change them." };
   const term = await getCurrentTerm(school.id);
   if (!term) return { error: "There is no current term." };
-  if (!term.writable) return { error: whyNotWritable(term) };
+  if (!term.writable) return { error: whyNotWritable(term, schoolToday(school)) };
   if (term.scoresLocked) return { error: "This term is closed — scores can no longer change." };
   const S = await getStructure(school.id);
   const cls = S.classById.get(classId);

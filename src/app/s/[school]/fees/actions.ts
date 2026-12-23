@@ -1,4 +1,5 @@
 "use server";
+import { schoolToday } from "@/core/clock";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -313,7 +314,7 @@ export async function emailInvoice(slug: string, invoiceId: string) {
   touch(`/fees/invoice/${invoiceId}`);
   const reached = r.sent + r.free;
   redirect(withFlash(`/fees/invoice/${invoiceId}`,
-    reached ? `Invoice sent. ${sentSentence(r, "parents")}` : "Nobody could be reached — no phone, email or Telegram on the guardian records.", { error: !reached }));
+    reached ? `Invoice sent. ${sentSentence(r, "parents")}` : sentSentence(r) || "Nobody could be reached — no phone, email or Telegram on the guardian records.", { error: !reached }));
 }
 
 export async function sendFeeReminders(slug: string) {
@@ -324,7 +325,7 @@ export async function sendFeeReminders(slug: string) {
   const last = getRemindersSent(school.settings);
   if (last && last.at.toDateString() === new Date().toDateString())
     redirect(withFlash(back, "Reminders already went out today. Try again tomorrow.", { error: true }));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
   const due = await overdueInvoices(school.id, term.id, today);
   if (!due.length) redirect(withFlash(back, "Nobody is past the due date — no reminders to send."));
   const gs = await db.select({ id: guardians.id, sid: studentGuardians.studentId })

@@ -1,4 +1,5 @@
 "use server";
+import { schoolToday } from "@/core/clock";
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -92,7 +93,7 @@ export async function addStaff(slug: string, draftId: string | null, f: FormData
     await db.insert(staff).values({
       id, schoolId: school.id, name, phone, staffType, staffRole,
       staffNo: `STF${String(Number(n) + 1).padStart(4, "0")}`,
-      joinedOn: new Date().toISOString().slice(0, 10),
+      joinedOn: schoolToday(school),
     });
   }
   let note = "";
@@ -181,7 +182,7 @@ export async function markStaffLeft(slug: string, id: string, f: FormData) {
   if (s.status !== "active") redirect(`/staff/${id}`);
   await db.update(staff).set({
     status: "left",
-    exitDate: str(f, "exitDate") ?? new Date().toISOString().slice(0, 10),
+    exitDate: str(f, "exitDate") ?? schoolToday(school),
     exitNote: str(f, "exitNote"),
   }).where(eq(staff.id, id));
   await db.update(classes).set({ classTeacherId: null })

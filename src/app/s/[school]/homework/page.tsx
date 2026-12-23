@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import { eq, and, desc, sql, inArray, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { assignments, classes, levels, subjects, submissions, students } from "@/db/schema";
@@ -5,7 +6,7 @@ import { requireModule, getCurrentTerm, getTeacherScope } from "@/core/school-co
 import { getParentChildren, getStudentSelf } from "@/core/portal";
 import { getStructure } from "@/core/academics";
 import { getHomeworkConfig } from "@/modules/homework/config";
-import { mondayOf, todayIso } from "@/core/calendar";
+import { mondayOf } from "@/core/calendar";
 import Link from "next/link";
 import { createHomework, saveHomeworkConfig } from "./actions";
 import { SetHomeworkForm } from "./set-form";
@@ -20,7 +21,7 @@ export default async function Homework({ params, searchParams }: {
   const sp = await searchParams;
   const { school, user } = await requireModule(slug, "homework");
   const cfg = getHomeworkConfig(school.settings);
-  const today = todayIso();
+  const today = schoolToday(school);
 
   // ── student: MY class only, filterable by subject ──
   if (user.role === "student") {

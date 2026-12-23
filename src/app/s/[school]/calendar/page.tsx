@@ -1,5 +1,9 @@
+import { schoolNow } from "@/core/clock";
+import { getHolidayMap, isWeekend } from "@/core/calendar";
+import { plansOf } from "@/core/term-plan";
+import { PLAN_WORDS, type PlanKind } from "@/core/term-phase";
 import Link from "next/link";
-import { and, eq, gte, lte, desc } from "drizzle-orm";
+import { and, eq, gte, lte } from "drizzle-orm";
 import { CalendarRange, ChevronLeft, ChevronRight, Flag, PartyPopper } from "lucide-react";
 import { db } from "@/db";
 import { events, holidays, terms, academicYears, classes } from "@/db/schema";
@@ -25,10 +29,10 @@ export default async function SchoolCalendar({ params, searchParams }: {
   const { school, user } = await requireModule(slug, "comms");
   const isAdmin = ["admin", "platform_admin"].includes(user.role);
 
-  const now = new Date();
+  const now = schoolNow(school);
   const [yy, mm] = /^\d{4}-\d{2}$/.test(m ?? "")
     ? (m as string).split("-").map(Number)
-    : [now.getFullYear(), now.getMonth() + 1];
+    : [now.getUTCFullYear(), now.getUTCMonth() + 1];
   const first = new Date(Date.UTC(yy, mm - 1, 1));
   const last = new Date(Date.UTC(yy, mm, 0)); // last day of month
   const firstIso = first.toISOString().slice(0, 10);
@@ -55,10 +59,13 @@ export default async function SchoolCalendar({ params, searchParams }: {
   else if (user.role === "student")
     visible = new Set([(await getStudentSelf(school.id, user.id))?.classId].filter(Boolean) as string[]);
   const seeEvts = visible ? evts.filter((e) => !e.classId || visible.has(e.classId)) : evts;
+  // the term plan: every key date on the grid, the break as days off
+  const plans = (await plansOf(allTerms.map((t) => t.id))).filter((p) => isAdmin || user.role === "teacher" || p.kind !== "scores_due");
+  const planOn = (iso: string) => plans.filter((p) => p.kind !== "midterm" && (iso === p.startsOn || (p.kind === "exams" && iso > p.startsOn && iso <= p.endsOn && !isWeekend(iso))));
+  const offDays = await getHolidayMap(school.id);
   const className = new Map(cls.map((c) => [c.id, c.name]));
   const yearName = new Map(yrs.map((y) => [y.id, y.name]));
 
-  const holidayByDate = new Map(hols.map((h) => [h.date, h]));
   const evtsByDate = new Map<string, typeof seeEvts>();
   for (const e of seeEvts) {
     const d = e.startsAt.toISOString().slice(0, 10);
@@ -88,18 +95,28 @@ export default async function SchoolCalendar({ params, searchParams }: {
   // "coming up" — the next few things after today, any month
   const upHols = hols.filter((h) => h.date >= todayIso).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
   const upEvts = (await db.select().from(events)
-    .where(and(eq(events.schoolId, school.id), gte(events.startsAt, new Date())))
+    .where(and(eq(events.schoolId, school.id), gte(events.startsAt, now)))
     .orderBy(events.startsAt).limit(8))
     .filter((e) => !visible || !e.classId || visible.has(e.classId)).slice(0, 5);
 
   const fmtD = (iso: string) =>
     new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
+  // term plan, events and holidays in one list, soonest first
+  const coming = [
+    ...plans.filter((p) => p.endsOn >= todayIso).map((p) => ({ key: p.id, on: p.startsOn, dot: "bg-warning", title: PLAN_WORDS[p.kind as PlanKind].label,
+      when: `${fmtD(p.startsOn)}${p.endsOn > p.startsOn ? ` to ${fmtD(p.endsOn)}` : ""}${p.kind === "midterm" ? " · no school" : ""}` })),
+    ...upEvts.map((e) => { const d = e.startsAt.toISOString().slice(0, 10);
+      return { key: e.id, on: d, dot: "bg-primary", title: e.title, when: `${fmtD(d)}${e.classId ? ` · ${className.get(e.classId)}` : ""}` }; }),
+    ...upHols.map((h) => ({ key: h.id, on: h.date, dot: "bg-danger", title: h.name, when: `${fmtD(h.date)} · no school` })),
+  ].sort((a, b) => a.on.localeCompare(b.on)).slice(0, 8);
+
   return (
     <div className="grid max-w-6xl gap-6 lg:grid-cols-[1fr_300px]">
       <div>
         <PageHeader title="Calendar"
-          sub={current ? `${current.year?.name} · ${current.name}` : "The school's year at a glance"} />
+          sub={current ? `${current.year?.name} · ${current.name}` : "The school's year at a glance"}
+          action={isAdmin ? { href: "/calendar/plan", label: "Term plan" } : undefined} />
         <Card className="overflow-x-auto">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold" data-nums="">{MONTHS[mm - 1]} {yy}</h2>
@@ -128,7 +145,7 @@ export default async function SchoolCalendar({ params, searchParams }: {
                   {row.map((iso, di) => {
                     const inMonth = iso.slice(0, 7) === `${yy}-${String(mm).padStart(2, "0")}`;
                     const weekend = di >= 5;
-                    const hol = holidayByDate.get(iso);
+                    const hol = offDays.get(iso);
                     const mark = termMarks.get(iso);
                     const dayEvts = evtsByDate.get(iso) ?? [];
                     const isToday = iso === todayIso;
@@ -150,10 +167,16 @@ export default async function SchoolCalendar({ params, searchParams }: {
                           </span>
                         )}
                         {hol && (
-                          <span className="mt-0.5 block truncate rounded bg-danger/10 px-1 py-0.5 text-[11px] font-medium text-danger" title={hol.name}>
-                            {hol.name}
+                          <span className="mt-0.5 block truncate rounded bg-danger/10 px-1 py-0.5 text-[11px] font-medium text-danger" title={hol}>
+                            {hol}
                           </span>
                         )}
+                        {!hol && planOn(iso).map((p) => (
+                          <span key={p.id} title={PLAN_WORDS[p.kind as PlanKind].label}
+                            className="mt-0.5 block truncate rounded bg-warning-soft px-1 py-0.5 text-[11px] font-semibold text-warning">
+                            {PLAN_WORDS[p.kind as PlanKind].label}
+                          </span>
+                        ))}
                         {dayEvts.slice(0, 2).map((e) => (
                           <span key={e.id} title={`${e.title}${e.classId ? ` · ${className.get(e.classId)}` : ""}`}
                             className="mt-0.5 block truncate rounded bg-brand-soft px-1 py-0.5 text-[11px] font-medium text-primary">
@@ -171,7 +194,7 @@ export default async function SchoolCalendar({ params, searchParams }: {
             </tbody>
           </table>
           <p className="mt-2 text-[12.5px] text-muted-foreground">
-            Weekends are greyed out — school records run Monday to Friday. Holidays show in red;
+            Weekends are greyed out — school records run Monday to Friday. Holidays and the mid-term break show in red;
             term opening and closing days carry a flag.
           </p>
         </Card>
@@ -181,30 +204,16 @@ export default async function SchoolCalendar({ params, searchParams }: {
         <Card>
           <h2 className="flex items-center gap-2 font-semibold"><CalendarRange size={15} className="text-primary" /> Coming up</h2>
           <ul className="mt-2.5 space-y-2 text-sm">
-            {upEvts.map((e) => (
-              <li key={e.id} className="flex items-start gap-2">
-                <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+            {coming.map((c) => (
+              <li key={c.key} className="flex items-start gap-2">
+                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${c.dot}`} />
                 <span className="min-w-0">
-                  <span className="font-medium">{e.title}</span>
-                  <span className="block text-[13px] text-muted-foreground" data-nums="">
-                    {fmtD(e.startsAt.toISOString().slice(0, 10))}
-                    {e.classId ? ` · ${className.get(e.classId)}` : ""}
-                  </span>
+                  <span className="font-medium">{c.title}</span>
+                  <span className="block text-[13px] text-muted-foreground" data-nums="">{c.when}</span>
                 </span>
               </li>
             ))}
-            {upHols.map((h) => (
-              <li key={h.id} className="flex items-start gap-2">
-                <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-danger" />
-                <span className="min-w-0">
-                  <span className="font-medium">{h.name}</span>
-                  <span className="block text-[13px] text-muted-foreground" data-nums="">{fmtD(h.date)} · no school</span>
-                </span>
-              </li>
-            ))}
-            {upEvts.length + upHols.length === 0 && (
-              <li className="text-muted-foreground">Nothing coming up yet.</li>
-            )}
+            {coming.length === 0 && <li className="text-muted-foreground">Nothing coming up yet.</li>}
           </ul>
         </Card>
 
@@ -228,7 +237,7 @@ export default async function SchoolCalendar({ params, searchParams }: {
             <Card>
               <h2 className="flex items-center gap-2 font-semibold"><Flag size={15} className="text-danger" /> Mark a holiday</h2>
               <form action={addHoliday.bind(null, slug)} className="mt-3 space-y-2.5">
-                <Field label="Name"><input name="name" required placeholder="Mid-term break" className={inputCls} /></Field>
+                <Field label="Name"><input name="name" required placeholder="Farmers' Day" className={inputCls} /></Field>
                 <div className="grid grid-cols-2 gap-2">
                   <Field label="From"><input name="from" type="date" required className={inputCls} /></Field>
                   <Field label="To (optional)"><input name="to" type="date" className={inputCls} /></Field>

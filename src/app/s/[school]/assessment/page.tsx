@@ -1,3 +1,5 @@
+import { getPlan } from "@/core/term-plan";
+import { fmtKey } from "@/core/term-phase";
 import Link from "next/link";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -21,6 +23,7 @@ export default async function Assessment({ params, searchParams }: {
   const { school, user } = await requireModule(slug, "assessment", ["admin", "teacher"]);
   const scope = user.role === "teacher" ? await getTeacherScope(school.id, user.id) : undefined;
   const term = await getCurrentTerm(school.id);
+  const due = term ? (await getPlan(term.id)).find((p) => p.kind === "scores_due")?.startsOn : undefined;
   const S = await getStructure(school.id);
   const lvs = await db.select().from(levels).where(eq(levels.schoolId, school.id));
   const preschool = new Set(lvs.filter((l) => l.preschool).map((l) => l.id));
@@ -42,7 +45,7 @@ export default async function Assessment({ params, searchParams }: {
     return (
       <div>
         <PageHeader title="Scores"
-          sub={term ? `${term.name}${term.scoresLocked ? " · closed" : ""} · tap a class and subject to enter marks` : "No current term"} />
+          sub={term ? `${term.name}${term.scoresLocked ? " · closed" : ""} ${due && !term.scoresLocked ? ` · due ${fmtKey(due)}` : ""} · tap a class and subject to enter marks` : "No current term"} />
         <div className="space-y-4">
           {cls.map((c) => (
             <Card key={c.id}>

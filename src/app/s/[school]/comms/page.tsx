@@ -16,7 +16,10 @@ const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "
 /** One place for everything the school says: announcements (wine accent),
  *  events (calendar block) and blasts (SMS/email, admin only) — each shaped
  *  differently so a glance tells you what you're looking at. */
-export default async function Comms({ params }: { params: Promise<{ school: string }> }) {
+export default async function Comms({ params, searchParams }: {
+  params: Promise<{ school: string }>; searchParams: Promise<{ text?: string }>;
+}) {
+  const { text } = await searchParams; // a message written for them elsewhere (the term plan)
   const { school: slug } = await params;
   const { school, user } = await requireModule(slug, "comms");
   const [anns, evts, cls, blasts, myAcks] = await Promise.all([
@@ -236,8 +239,8 @@ export default async function Comms({ params }: { params: Promise<{ school: stri
                 </form>
               </Card>
               <Card>
-                <h2 className="flex items-center gap-2 font-semibold"><MessageSquareText size={15} className="text-muted-foreground" /> Message all parents</h2>
-                <BlastForm action={sendBlast.bind(null, slug)} schoolName={school.name} reach={pingReach!} emails={emails} />
+                <h2 id="message" className="flex scroll-mt-24 items-center gap-2 font-semibold"><MessageSquareText size={15} className="text-muted-foreground" /> Message all parents</h2>
+                <BlastForm key={text} initial={text?.slice(0, 1000)} action={sendBlast.bind(null, slug)} schoolName={school.name} reach={pingReach!} emails={emails} />
                 <p className="mt-2 text-[13px] text-muted-foreground">
                   Goes only to {school.name}&apos;s parents, signed with the school&apos;s name.
                 </p>

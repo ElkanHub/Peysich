@@ -1,4 +1,5 @@
 "use server";
+import { schoolToday } from "@/core/clock";
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -42,7 +43,7 @@ export async function admitStudent(slug: string, draftId: string | null, f: Form
   if (Number(act) >= school.studentCap)
     fail("Student limit reached for your plan — upgrade in Billing to admit more.");
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
   const draft = draftId
     ? (await db.select().from(students).where(and(
         eq(students.id, draftId), eq(students.schoolId, school.id))))[0]

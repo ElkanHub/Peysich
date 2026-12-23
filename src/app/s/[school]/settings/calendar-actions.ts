@@ -28,6 +28,11 @@ export async function updateTermDates(slug: string, termId: string, f: FormData)
     .where(and(eq(terms.id, termId), eq(terms.schoolId, school.id)));
   revalidatePath(`/settings`);
   revalidatePath(`/calendar`);
+  // the plan may no longer fit the new dates: send the head to fix it now
+  const { getPlan } = await import("@/core/term-plan");
+  const { planProblem } = await import("@/core/term-phase");
+  const plan = await getPlan(termId);
+  if (plan.length && planProblem({ name: t.name, startsAt, endsAt }, plan)) redirect(`/calendar/plan?t=${termId}&moved=1`);
   redirect(`/settings?flash=saved`);
 }
 

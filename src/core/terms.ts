@@ -1,11 +1,13 @@
 import { cache } from "react";
-import { and, eq, inArray, isNull, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   academicYears, terms, schools, staff, user as userTable, students, reportCards, feeInvoices,
   attendanceRecords, subscriptions, platformAuditLogs,
 } from "@/db/schema";
-import { termWeeks, todayIso } from "./calendar";
+import { realToday, termWeeks } from "./calendar";
+import { schoolToday, schoolTodayById } from "./clock";
+import { CORRECTION_DAYS, planReminders } from "./term-phase";
 import { uid } from "@/lib/utils";
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -21,7 +23,7 @@ import { uid } from "@/lib/utils";
 
 export type TermRow = typeof terms.$inferSelect;
 export type TermState = "upcoming" | "open" | "ended" | "closed";
-export const CORRECTION_DAYS = 21;
+export { CORRECTION_DAYS };
 /** How long a lapsed school stays readable before its data goes (docs/11 §2.7). */
 export const RETENTION_DAYS = 365;
 export const RETENTION_WARNINGS = [90, 30, 7];
@@ -31,7 +33,7 @@ export const addDays = (iso: string, n: number) =>
   new Date(Date.parse(iso + "T00:00:00Z") + n * DAY).toISOString().slice(0, 10);
 
 /** Pure: where a term is in its life on a given day. */
-export function termState(t: Pick<TermRow, "startsAt" | "endsAt" | "openedAt" | "closedAt">, today = todayIso()): TermState {
+export function termState(t: Pick<TermRow, "startsAt" | "endsAt" | "openedAt" | "closedAt">, today: string): TermState {
   if (t.closedAt) return "closed";
   if (!t.openedAt) return "upcoming";
   return today > t.endsAt ? "ended" : "open";
@@ -39,13 +41,13 @@ export function termState(t: Pick<TermRow, "startsAt" | "endsAt" | "openedAt" | 
 
 /** Pure: may anything new be recorded in this term today? Open terms yes;
  *  ended terms for the correction window; upcoming and closed never. */
-export function termWritable(t: Pick<TermRow, "startsAt" | "endsAt" | "openedAt" | "closedAt">, today = todayIso()) {
+export function termWritable(t: Pick<TermRow, "startsAt" | "endsAt" | "openedAt" | "closedAt">, today: string) {
   const s = termState(t, today);
   return s === "open" || (s === "ended" && today <= addDays(t.endsAt, CORRECTION_DAYS));
 }
 
 /** Pure: the plain sentence a refused write shows. */
-export function whyNotWritable(t: Pick<TermRow, "name" | "startsAt" | "endsAt" | "openedAt" | "closedAt">, today = todayIso()) {
+export function whyNotWritable(t: Pick<TermRow, "name" | "startsAt" | "endsAt" | "openedAt" | "closedAt">, today: string) {
   const s = termState(t, today);
   if (s === "closed") return `${t.name} is closed. Nothing new can be recorded in it.`;
   if (s === "upcoming") return `${t.name} has not opened yet. It opens on ${fmtDay(t.startsAt)}.`;
@@ -61,12 +63,13 @@ export const fmtDay = (iso: string) =>
 
 /** Every term of a school with its year, newest first. */
 export const listTerms = cache(async (schoolId: string) => {
-  const [ts, ys] = await Promise.all([
+  const [today, ts, ys] = await Promise.all([
+    schoolTodayById(schoolId),
     db.select().from(terms).where(eq(terms.schoolId, schoolId)),
     db.select().from(academicYears).where(eq(academicYears.schoolId, schoolId)),
   ]);
   const yearOf = new Map(ys.map((y) => [y.id, y]));
-  return ts.map((t) => ({ ...t, year: yearOf.get(t.yearId)!, state: termState(t) }))
+  return ts.map((t) => ({ ...t, year: yearOf.get(t.yearId)!, state: termState(t, today) }))
     .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
 });
 
@@ -80,7 +83,7 @@ export const getWorkingTerm = cache(async (schoolId: string) => {
     ?? all.find((x) => x.state === "closed")
     ?? [...all].reverse().find((x) => x.state === "upcoming")
     ?? all[0];
-  return { ...t, writable: termWritable(t) };
+  return { ...t, writable: termWritable(t, await schoolTodayById(schoolId)) };
 });
 
 /** The term a page is looking at: the working term, or the one named in the
@@ -102,7 +105,7 @@ export async function requireWritableTerm(school: { id: string; status: string }
     throw new Error("The school's subscription has ended. Everything is kept and readable; renew to record anything new.");
   const t = await getWorkingTerm(school.id);
   if (!t) throw new Error("Set up the academic year and term dates first.");
-  if (!t.writable) throw new Error(whyNotWritable(t));
+  if (!t.writable) throw new Error(whyNotWritable(t, await schoolTodayById(school.id)));
   return t;
 }
 
@@ -169,7 +172,7 @@ export async function reopenTerm(schoolId: string, termId: string, by: { id: str
   if (!t || t.state !== "closed") throw new Error("Only a closed term can be reopened.");
   const open = all.find((x) => x.state === "open" || x.state === "ended");
   if (open) throw new Error(`Close ${open.name} first — one term at a time.`);
-  await db.update(terms).set({ closedAt: null, closedBy: null, closeSummary: null, scoresLocked: false }).where(eq(terms.id, termId));
+  await db.update(terms).set({ closedAt: null, closedBy: null, closeSummary: null, scoresLocked: false, isCurrent: true }).where(eq(terms.id, termId));
   await db.update(academicYears).set({ closedAt: null }).where(eq(academicYears.id, t.yearId));
   await audit(schoolId, by.id, "term.reopen", { termId, termName: t.name, year: t.year.name, reason, by: by.name });
   await pingTeam(schoolId, "term_reopened", { term: t.name, year: t.year.name, who: by.name }, "/");
@@ -209,27 +212,56 @@ export async function pingTeam(schoolId: string, kind: "term_opened" | "term_clo
 
 /* ── the daily sweep (runs after the dunning sweep) ── */
 
-/** Opens terms whose first day has come, reminds about terms left unclosed,
- *  and warns lapsed schools before their data goes. */
-export async function termSweep(today = todayIso()) {
-  const all = await db.select().from(schools);
-  for (const s of all) {
-    const ts = await db.select().from(terms).where(eq(terms.schoolId, s.id));
-    const live = ts.find((t) => { const st = termState(t, today); return st === "open" || st === "ended"; });
+/** One school's morning: open the term whose first day has come, send the
+ *  term plan's reminders, nag about a term left unclosed. The daily sweep runs
+ *  it for every school; moving a test school's date runs it for that one. */
+export async function sweepSchool(s: { id: string; status: string }, today: string) {
+  const ts = await db.select().from(terms).where(eq(terms.schoolId, s.id));
+  const live = ts.find((t) => { const st = termState(t, today); return st === "open" || st === "ended"; });
+  if (!live && schoolWritable(s.status)) {
     // a term's first day: open it, if the school may write and nothing else is open
-    if (!live && schoolWritable(s.status)) {
-      const due = ts.filter((t) => termState(t, today) === "upcoming" && t.startsAt <= today)
-        .sort((a, b) => b.startsAt.localeCompare(a.startsAt))[0];
-      if (due) await openTerm(s.id, due.id, "sweep").catch(() => {});
-    }
-    // the correction window ran out: say so, once
-    if (live && termState(live, today) === "ended" && today === addDays(live.endsAt, CORRECTION_DAYS))
-      await pingTeam(s.id, "term_close_due", { term: live.name }, "/");
+    const due = ts.filter((t) => termState(t, today) === "upcoming" && t.startsAt <= today)
+      .sort((a, b) => b.startsAt.localeCompare(a.startsAt))[0];
+    if (due) await openTerm(s.id, due.id, "sweep").catch((e) => console.error("sweep: open term", s.id, e));
+  }
+  if (!live || !schoolWritable(s.status)) return;
+  await remindFromPlan(s.id, live, today).catch((e) => console.error("sweep: plan reminders", s.id, e));
+  // the correction window ran out: say so, once
+  if (termState(live, today) === "ended" && today === addDays(live.endsAt, CORRECTION_DAYS))
+    await pingTeam(s.id, "term_close_due", { term: live.name }, "/");
+}
+
+/** The term plan's reminders to teachers due today: the app and Telegram only,
+ *  so a reminder nobody pressed a button for never costs the school money. */
+async function remindFromPlan(schoolId: string, term: TermRow, today: string) {
+  const { getPlan, scoreSheetStatus } = await import("./term-plan");
+  const due = planReminders({ ...term, state: termState(term, today) }, await getPlan(term.id), today);
+  if (!due.length) return;
+  const team = await db.select({ id: staff.id }).from(staff)
+    .where(and(eq(staff.schoolId, schoolId), eq(staff.staffRole, "teacher"), eq(staff.status, "active"), isNull(staff.deletedAt)));
+  const behind = new Set((await scoreSheetStatus(schoolId, term.id)).missing.map((m) => m.teacherId));
+  const [school] = await db.select({ id: schools.id, name: schools.name, slug: schools.slug }).from(schools).where(eq(schools.id, schoolId));
+  const { notifyMany } = await import("@/messaging/notify");
+  for (const r of due) {
+    const url = r.to === "missing" ? "/assessment" : "/calendar";
+    await notifyMany(school, team.filter((t) => r.to === "teachers" || behind.has(t.id)).map((t) => ({
+      to: { kind: "staff" as const, id: t.id }, kind: "custom" as const, logKind: "term", freeOnly: true, url,
+      vars: { text: `${school.name}: ${r.text}` },
+    })));
+  }
+}
+
+/** The daily sweep over every school, each on its own date; then the warnings
+ *  to lapsed schools before their data goes. */
+export async function termSweep() {
+  for (const s of await db.select().from(schools)) {
+    const today = schoolToday(s);
+    await sweepSchool(s, today);
     // lapsed: count down to deletion (the deletion itself is a decision taken by hand — ponytail)
     if (s.status === "suspended" || s.status === "expired") {
       const until = await deleteAfter(s);
       if (!until) continue;
-      const left = Math.round((Date.parse(until) - Date.parse(today)) / DAY);
+      const left = Math.round((Date.parse(until) - Date.parse(realToday())) / DAY);
       if (RETENTION_WARNINGS.includes(left))
         await pingTeam(s.id, "retention_warning", { days: String(left), date: fmtDay(until) }, "/billing");
     }
@@ -247,9 +279,7 @@ export async function deleteAfter(s: { id: string; trialEndsAt: Date | null }) {
 
 /** Terms that have run past the correction window and are still not closed —
  *  what Home nags about. */
-export async function unclosedTerms(schoolId: string, today = todayIso()) {
+export async function unclosedTerms(schoolId: string) {
+  const today = await schoolTodayById(schoolId);
   return (await listTerms(schoolId)).filter((t) => t.state === "ended" && today > addDays(t.endsAt, CORRECTION_DAYS));
 }
-
-// keep the drizzle helpers referenced for the sweep's narrower selects
-void isNull; void isNotNull;
