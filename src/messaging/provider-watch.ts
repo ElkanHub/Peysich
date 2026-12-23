@@ -7,7 +7,7 @@ import { opsAlert, WAITING_FOR_CREDIT } from "./outbox";
 import { mnotifyBalance, mnotifyConfigured } from "./providers/mnotify";
 import { getSettings, setSetting } from "./settings";
 import { smsParts } from "./sms-parts";
-import { getPrices, smsFor } from "./wallet";
+import { getPrices, liveSince, smsFor } from "./wallet";
 
 /** mNotify cannot top itself up, so the app watches it. The schools' wallets
  *  are only numbers in our ledger; the SMS themselves come out of SchoolSpec's
@@ -33,10 +33,15 @@ const HOUR = 3600000;
 /** Every number on the console's coverage panel, from the stored reading. */
 export async function coverage(): Promise<Coverage> {
   const since7 = new Date(Date.now() - 7 * 86400000), since30 = new Date(Date.now() - 30 * 86400000);
+  const live = await liveSince();
   const [settings, prices, balances, used30, [week], [wait]] = await Promise.all([
     getSettings(), getPrices(),
+    // each school's balance as it sees it: after go-live, from go-live on (test schools keep all —
+    // their SMS still draw on the one real mNotify account)
     db.select({ id: schools.id, name: schools.name, balance: sql<number>`coalesce(sum(${walletLedger.pesewas}), 0)` })
-      .from(schools).leftJoin(walletLedger, eq(walletLedger.schoolId, schools.id)).groupBy(schools.id, schools.name),
+      .from(schools).leftJoin(walletLedger, and(eq(walletLedger.schoolId, schools.id),
+        live ? sql`(${schools.isTest} or ${walletLedger.createdAt} >= ${live.toISOString()})` : undefined))
+      .groupBy(schools.id, schools.name),
     db.select({ id: outbox.schoolId, n: sql<number>`coalesce(sum(${outbox.parts}), 0)` }).from(outbox)
       .where(and(eq(outbox.channel, "sms"), eq(outbox.plane, "school"), gte(outbox.sentAt, since30))).groupBy(outbox.schoolId),
     db.select({ n: sql<number>`coalesce(sum(${outbox.parts}), 0)` }).from(outbox)

@@ -9,6 +9,8 @@ const KEY = process.env.PAYSTACK_SECRET_KEY;
 export const fakeMode = !KEY && process.env.NODE_ENV !== "production";
 /** Pages hide the Pay button when this is false and say so in words. */
 export const onlinePayEnabled = !!KEY || fakeMode;
+/** Which Paystack keys are in: "live" takes real money, "test" never does. */
+export const paystackMode: "live" | "test" | "off" = KEY?.startsWith("sk_live") ? "live" : KEY ? "test" : "off";
 export const ONLINE_PAY_OFF = "Online payment is not switched on for this school yet. Pay at the office or by the ways listed below.";
 
 /** Paystack wants an absolute callback_url; callers pass app paths. */

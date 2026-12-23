@@ -6,6 +6,7 @@ import { requireConsole } from "@/core/console";
 import { getOnboardingStages, getSchoolUsers } from "@/core/onboarding";
 import { STAGES, STAGE_WORDS, nextDue } from "@/messaging/platform";
 import { ghs } from "@/messaging/wallet";
+import { moneyScope, sinceLive } from "@/core/money-scope";
 import { linkLeadToSchool, setLeadStatus } from "../actions";
 import { Badge, DataTable, Empty, PageHeader, Tabs, Tr, Td, Stat, inputCls, btnGhostCls } from "@/ui/kit";
 import { FilterSelect, SearchBox } from "@/ui/list-controls";
@@ -28,10 +29,14 @@ export default async function SchoolsHub({ searchParams }: {
   await requireConsole("schools");
   const sp = await searchParams;
   const tab = sp.tab ?? "board";
+  const scope = await moneyScope();
   const [rows, allPlans, balances, subs, counts] = await Promise.all([
     db.select().from(schools).orderBy(desc(schools.createdAt)).limit(500),
     db.select().from(plans).where(eq(plans.active, true)),
-    db.select({ schoolId: walletLedger.schoolId, n: sql<number>`sum(${walletLedger.pesewas})` }).from(walletLedger).groupBy(walletLedger.schoolId),
+    // the SMS balance as each school sees it: after go-live, only money from go-live on (test schools keep all)
+    db.select({ schoolId: walletLedger.schoolId, n: sql<number>`sum(${walletLedger.pesewas})` }).from(walletLedger)
+      .where(sql`(${sinceLive(scope, walletLedger.createdAt)} or ${walletLedger.schoolId} in (select id from schools where is_test))`)
+      .groupBy(walletLedger.schoolId),
     db.select().from(subscriptions).orderBy(desc(subscriptions.periodEnd)),
     db.select({ schoolId: students.schoolId, n: sql<number>`count(*)` }).from(students).where(eq(students.status, "active")).groupBy(students.schoolId),
   ]);
@@ -41,7 +46,7 @@ export default async function SchoolsHub({ searchParams }: {
   for (const s of subs) if (!latestSub.has(s.schoolId)) latestSub.set(s.schoolId, s);
   const now = new Date();
   const price = new Map(allPlans.map((p) => [p.key, p.pricePerTermPesewas]));
-  const active = rows.filter((s) => s.status === "active");
+  const active = rows.filter((s) => s.status === "active" && !s.isTest);
   const mrr = Math.round(active.reduce((a, s) => a + (price.get(s.planKey) ?? 0), 0) / 4);
   const newLeads = await db.select({ n: sql<number>`count(*)` }).from(leads).where(eq(leads.status, "new"));
 
@@ -69,7 +74,7 @@ export default async function SchoolsHub({ searchParams }: {
             cards={rows.map((s) => {
               const next = nextDue(s, latestSub.get(s.id));
               return {
-                id: s.id, name: s.name, stage: s.stage, paused: s.autoMessagesPaused, installation: s.installation,
+                id: s.id, name: s.isTest ? `${s.name} (test)` : s.name, stage: s.stage, paused: s.autoMessagesPaused, installation: s.installation,
                 days: Math.floor((+now - +s.stageSince) / 86400000), balance: ghs(balance.get(s.id) ?? 0),
                 next: next ? `Next: ${next.label}, ${next.due.toISOString().slice(5, 10)}` : "Nothing due",
               };
@@ -106,7 +111,7 @@ async function SchoolList({ rows, price, roll, balance, latestSub, sp }: {
           const sub = latestSub.get(s.id);
           return (
             <Tr key={s.id}>
-              <Td><Link href={`/platform/schools/${s.id}`} className="font-medium text-primary">{s.name}</Link><span className="block text-[12.5px] text-muted-foreground">{s.slug}</span></Td>
+              <Td><Link href={`/platform/schools/${s.id}`} className="font-medium text-primary">{s.name}</Link>{s.isTest && <span className="ml-1.5"><Badge tone="warning">Test</Badge></span>}<span className="block text-[12.5px] text-muted-foreground">{s.slug}</span></Td>
               <Td><Badge tone={STATUS_TONE(s.status)}>{s.status.replace("_", " ")}</Badge></Td>
               <Td className="text-[13.5px]">{STAGE_WORDS[s.stage] ?? s.stage}</Td>
               <Td className="text-[13.5px]">{s.planKey}{price.get(s.planKey) ? <span className="text-muted-foreground"> · {ghs(price.get(s.planKey)!)}/term</span> : ""}</Td>

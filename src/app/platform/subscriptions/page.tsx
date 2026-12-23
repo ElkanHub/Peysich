@@ -36,7 +36,7 @@ export default async function Subscriptions() {
               const days = s.trialEndsAt ? Math.ceil((+s.trialEndsAt - now) / 86400000) : null;
               return (
                 <Tr key={s.id}>
-                  <Td><Link href={`/platform/schools/${s.id}`} className="font-medium text-primary">{s.name}</Link></Td>
+                  <Td><Link href={`/platform/schools/${s.id}`} className="font-medium text-primary">{s.name}</Link>{s.isTest && <span className="ml-1.5"><Badge tone="warning">Test</Badge></span>}</Td>
                   <Td><Badge tone={s.status === "trial" ? "brand" : "danger"}>{s.status}</Badge></Td>
                   <Td className="text-muted-foreground">{s.trialEndsAt?.toISOString().slice(0, 10) ?? "—"}</Td>
                   <Td><span className={days !== null && days <= 3 ? "font-medium text-danger" : ""} data-nums="">

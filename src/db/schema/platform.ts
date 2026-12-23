@@ -46,6 +46,9 @@ export const schools = pgTable("schools", {
   installFeePesewas: integer("install_fee_pesewas").notNull().default(0), // the fee quoted to this school
   ownerPhone: text("owner_phone"),
   autoMessagesPaused: boolean("auto_messages_paused").notNull().default(false),
+  /** A test school (St. Mary's): works like any other, but none of its money,
+   *  students or messages count in the console's numbers. */
+  isTest: boolean("is_test").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

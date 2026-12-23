@@ -2,8 +2,11 @@ import { requireConsole } from "@/core/console";
 import { db } from "@/db";
 import { plans } from "@/db/schema";
 import { updatePlan } from "../actions";
-import { Card, DataTable, PageHeader, Tr, Td, btnGhostCls } from "@/ui/kit";
-import { connectTelegram, saveMessagingSettings, updatePriceSetting } from "@/messaging/actions";
+import { Badge, Card, DataTable, PageHeader, Tr, Td, btnCls, btnGhostCls } from "@/ui/kit";
+import { ConfirmButton } from "@/ui/confirm";
+import { paystackMode } from "@/lib/paystack";
+import { moneyScope } from "@/core/money-scope";
+import { connectTelegram, saveMessagingSettings, setMoneyLive, updatePriceSetting } from "@/messaging/actions";
 import { EDITABLE_SETTINGS, getSettings } from "@/messaging/settings";
 import { CHANNELS, getPrices } from "@/messaging/wallet";
 
@@ -22,6 +25,7 @@ export default async function PlatformSettings() {
   return (
     <div className="max-w-3xl space-y-6">
       <PageHeader title="Platform settings" sub="Plan pricing, messaging prices and settings" />
+      <GoLive />
 
       <Card>
         <h2 className="font-semibold">Plan pricing</h2>
@@ -112,6 +116,56 @@ export default async function PlatformSettings() {
       </Card>
 
       <p className="text-[13.5px] text-muted-foreground">Who may open the console, and which tabs: <a href="/platform/team" className="font-medium text-primary">Team</a>.</p>
+    </div>
+  );
+}
+
+/** Test money or real money: the one switch. */
+async function GoLive() {
+  const scope = await moneyScope();
+  const live = scope.liveSince;
+  const keys = paystackMode === "live" ? "live keys — real money" : paystackMode === "test" ? "test keys — no real money moves" : "not connected";
+  return (
+    <div id="go-live" className="mb-6">
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-semibold">Real money</h2>
+          <Badge tone={live ? "success" : "warning"}>{live ? "Live" : "Test mode"}</Badge>
+        </div>
+        <p className="mt-1 text-[14px] text-muted-foreground">
+          Paystack is on <b>{keys}</b>. {scope.testIds.size} test school{scope.testIds.size === 1 ? "" : "s"} (marked on the school&apos;s page)
+          {scope.testIds.size === 1 ? " is" : " are"} always left out of the numbers.
+        </p>
+        {live ? (
+          <>
+            <p className="mt-2 text-[15px]">
+              Live since <b>{live.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Accra" })}</b>.
+              Revenue, subscriptions, SMS sales, fees processed and every real school&apos;s SMS balance count only money from then on.
+              The test rows before it are kept and shown as test.
+            </p>
+            <form action={setMoneyLive.bind(null, true)} className="mt-3">
+              <ConfirmButton className={btnGhostCls} title="Go back to test mode?" confirmLabel="Back to test mode"
+                body="Every payment counts again, the test money before go-live included, and schools' SMS balances include their test credit again.">
+                Undo go-live
+              </ConfirmButton>
+            </form>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-[15px]">
+              Everything so far is test money. When real schools start paying — and Paystack is on live keys — press Go live:
+              from that moment only real money counts, and every real school&apos;s SMS balance starts from GHS 0.
+              Nothing is deleted, and it can be undone.
+            </p>
+            <form action={setMoneyLive.bind(null, false)} className="mt-3">
+              <ConfirmButton className={btnCls} title="Go live now?" confirmLabel="Go live"
+                body={`From now on only real money counts in the console, and every real school's SMS balance starts again from GHS 0 (test schools keep theirs).${paystackMode !== "live" ? " Paystack is still on test keys: switch PAYSTACK_SECRET_KEY to the live key in Vercel first, or real payments cannot come in." : ""}`}>
+                Go live
+              </ConfirmButton>
+            </form>
+          </>
+        )}
+      </Card>
     </div>
   );
 }

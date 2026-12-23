@@ -6,6 +6,7 @@ import { requireConsole } from "@/core/console";
 import { lastMonths, monthLabel } from "@/core/finance";
 import { checkSmsCreditNow, sendTestSms } from "@/messaging/actions";
 import { coverage } from "@/messaging/provider-watch";
+import { moneyScope, notTestSchool, sinceLive } from "@/core/money-scope";
 import { getSettings } from "@/messaging/settings";
 import { getPrices, ghs, type Channel } from "@/messaging/wallet";
 import { Columns, PILLAR, SegBar, TrendLine } from "@/modules/analytics/charts";
@@ -45,17 +46,21 @@ async function Overview({ allSchools }: { allSchools: { id: string; name: string
   const months = lastMonths(6);
   const monthStart = new Date(months.at(-1)! + "-01T00:00:00Z");
   const since = new Date(months[0] + "-01T00:00:00Z");
+  // the money numbers: real only (no test school, nothing from before go-live)
+  const scope = await moneyScope();
+  const real = (at: unknown, school: unknown) => and(sinceLive(scope, at), notTestSchool(school));
   const [rows, byMonth, topups, prices, settings] = await Promise.all([
     db.select({
       schoolId: outbox.schoolId, channel: outbox.channel, status: outbox.status, kind: outbox.kind,
       n: sql<number>`count(*)`, parts: sql<number>`coalesce(sum(${outbox.parts}), 0)`, charged: sql<number>`coalesce(sum(${outbox.pricePesewas}), 0)`,
-    }).from(outbox).where(gte(outbox.createdAt, monthStart)).groupBy(outbox.schoolId, outbox.channel, outbox.status, outbox.kind),
+    }).from(outbox).where(and(gte(outbox.createdAt, monthStart), real(outbox.createdAt, outbox.schoolId))).groupBy(outbox.schoolId, outbox.channel, outbox.status, outbox.kind),
     db.select({
       month: sql<string>`to_char(${outbox.createdAt}, 'YYYY-MM')`, channel: outbox.channel, status: outbox.status,
       n: sql<number>`count(*)`, parts: sql<number>`coalesce(sum(${outbox.parts}), 0)`, charged: sql<number>`coalesce(sum(${outbox.pricePesewas}), 0)`,
-    }).from(outbox).where(gte(outbox.createdAt, since)).groupBy(sql`to_char(${outbox.createdAt}, 'YYYY-MM')`, outbox.channel, outbox.status),
+    }).from(outbox).where(and(gte(outbox.createdAt, since), real(outbox.createdAt, outbox.schoolId))).groupBy(sql`to_char(${outbox.createdAt}, 'YYYY-MM')`, outbox.channel, outbox.status),
     db.select({ n: sql<number>`coalesce(sum(${walletLedger.pesewas}),0)`, c: sql<number>`count(*)` }).from(walletLedger)
-      .where(and(gte(walletLedger.createdAt, monthStart), sql`${walletLedger.kind} in ('topup','manual')`, sql`${walletLedger.pesewas} > 0`)),
+      .where(and(gte(walletLedger.createdAt, monthStart), sql`${walletLedger.kind} in ('topup','manual')`, sql`${walletLedger.pesewas} > 0`,
+        real(walletLedger.createdAt, walletLedger.schoolId))),
     getPrices(), getSettings(),
   ]);
   const cost = (channel: string, n: number, parts: number) => (channel === "sms" ? parts : n) * (prices[channel as Channel]?.costPesewas ?? 0);

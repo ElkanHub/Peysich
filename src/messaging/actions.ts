@@ -101,6 +101,31 @@ export async function setAutoMessagesPaused(schoolId: string, paused: boolean) {
     paused ? "Paused. This school gets no automatic messages until you resume." : "Resumed. Automatic messages will go again."));
 }
 
+/** Console: mark or unmark a test school. A test school keeps working, but
+ *  none of its money, students or messages count in the console's numbers. */
+export async function setTestSchool(schoolId: string, on: boolean) {
+  const u = await requirePlatformAdmin();
+  await db.update(schools).set({ isTest: on }).where(eq(schools.id, schoolId));
+  await logTimeline(schoolId, "test", on ? "Marked as a test school" : "No longer a test school", u.name);
+  revalidatePath("/platform");
+  redirect(withFlash(`/platform/schools/${schoolId}`, on
+    ? "Marked as a test school. It is left out of every number in the console."
+    : "This school counts again in the console's numbers."));
+}
+
+/** Console: real money starts now. From this moment only money recorded from
+ *  now on counts, and every real school's SMS balance starts again from
+ *  nothing (the test credit before it is gone; test schools keep theirs).
+ *  Nothing is deleted: `undo` puts the test money back. */
+export async function setMoneyLive(undo: boolean) {
+  await requirePlatformAdmin();
+  await setSetting("money_live_since", undo ? "" : new Date().toISOString());
+  revalidatePath("/platform", "layout");
+  redirect(withFlash("/platform/settings", undo
+    ? "Back to test mode: every payment counts again, test money included."
+    : "Live. From now on only real money counts; real schools' SMS balances start from GHS 0."));
+}
+
 /** Console: the messaging settings form. */
 export async function saveMessagingSettings(f: FormData) {
   await requirePlatformAdmin();

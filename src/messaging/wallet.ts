@@ -50,10 +50,23 @@ export async function setPrice(channel: Channel, pricePesewas: number, costPesew
     .onConflictDoUpdate({ target: priceSettings.channel, set: { pricePesewas, costPesewas, effectiveFrom: new Date() } });
 }
 
+/** The balance. After go-live (core/money-scope.ts) a real school's balance
+ *  counts only what was recorded from go-live on — the test money before it
+ *  is gone. A test school keeps everything. */
 export async function getBalance(schoolId: string): Promise<number> {
+  const live = await liveSince();
   const [r] = await db.select({ n: sql<number>`coalesce(sum(${walletLedger.pesewas}), 0)` })
-    .from(walletLedger).where(eq(walletLedger.schoolId, schoolId));
+    .from(walletLedger).where(and(eq(walletLedger.schoolId, schoolId), live
+      ? sql`(${walletLedger.createdAt} >= ${live.toISOString()} or ${walletLedger.schoolId} in (select id from schools where is_test))`
+      : undefined));
   return Number(r?.n ?? 0);
+}
+
+/** When real money started, or null while everything is still test money. */
+export async function liveSince(): Promise<Date | null> {
+  const v = (await getSettings()).money_live_since;
+  const d = v ? new Date(v) : null;
+  return d && !Number.isNaN(+d) ? d : null;
 }
 
 /** GHS 20 on sign-up. Idempotent by the `start_<schoolId>` reference. */
