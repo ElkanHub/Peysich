@@ -16,6 +16,7 @@ export function TableSearch({ placeholder = "Type a name…", param = "q" }: { p
   const go = (v: string) => {
     const next = new URLSearchParams(sp.toString());
     if (v.trim()) next.set(param, v.trim()); else next.delete(param);
+    next.delete("page"); // a new search starts at its first page
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };

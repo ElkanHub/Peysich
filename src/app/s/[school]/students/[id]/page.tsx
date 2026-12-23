@@ -1,13 +1,19 @@
+import { schoolToday } from "@/core/clock";
+import { classDuring } from "@/core/placement";
+import { getViewingTerm, pickerTerms } from "@/core/terms";
+import { Panel } from "@/ui/panel";
+import { TermPicker } from "@/ui/term-picker";
+import { Account } from "./account";
+import { SchoolLife } from "./school-life";
 import Link from "next/link";
 import { and, eq, desc } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import {
-  students, classes, guardians, studentGuardians, enrollments, academicYears,
-  studentFiles, studentItems, feeInvoices, feePayments, reportCards, terms,
-  attendanceRecords, rooms, user as userTable,
+  students, classes, guardians, studentGuardians, 
+  studentFiles, studentItems, rooms, user as userTable,
 } from "@/db/schema";
-import { requireSchool, getCurrentTerm, getTeacherScope } from "@/core/school-context";
+import { requireSchool, getTeacherScope } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
 import { Card, DataTable, Field, Tr, Td, Badge, Empty, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { IssueLoginButton, ResetPasswordButton } from "@/ui/issue-login";
@@ -19,14 +25,14 @@ import { SubmitButton } from "@/ui/feedback";
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const TABS = ["profile", "academics", "performance", "documents", "fees"] as const;
-const TAB_LABEL = { profile: "Profile", academics: "Academics", performance: "Performance", documents: "Documents & Items", fees: "Fees & Payments" };
+const TAB_LABEL = { profile: "Profile", academics: "School life", performance: "Marks", documents: "Documents & Items", fees: "Fees & Payments" };
 
 /** THE STUDENT FILE — everything the office knows about one child, in one
  *  place: profile, academic history, digital documents + physical custody
  *  register, and the money story. Tabs are URL state; actions stay put. */
 export default async function StudentFile({ params, searchParams }: {
   params: Promise<{ school: string; id: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; t?: string }>;
 }) {
   const { school: slug, id } = await params;
   const sp = await searchParams;
@@ -45,7 +51,7 @@ export default async function StudentFile({ params, searchParams }: {
   }
   const [cls] = s.classId ? await db.select().from(classes).where(eq(classes.id, s.classId)) : [null];
   const [room] = cls?.roomId ? await db.select().from(rooms).where(eq(rooms.id, cls.roomId)) : [null];
-  const term = await getCurrentTerm(school.id);
+  const viewing = tab === "performance" ? await getViewingTerm(school.id, sp.t) : null;
   const photoUrl = s.photoUrl && r2Enabled ? await presignDownload(s.photoUrl) : null;
   const [login] = s.userId
     ? await db.select({ username: userTable.username, email: userTable.email })
@@ -127,7 +133,7 @@ export default async function StudentFile({ params, searchParams }: {
             {s.exitDestination ? ` → ${s.exitDestination}` : ""}
           </p>
           {s.exitNote && <p className="mt-0.5 text-[14px] text-muted-foreground">{s.exitNote}</p>}
-          <p className="mt-1.5 flex flex-wrap items-center gap-3 text-[14px]">
+          <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[14px]">
             <Link href={`/students/${id}/leaving-certificate`} className="font-medium text-primary">
               Leaving certificate & final statement ↗
             </Link>
@@ -139,7 +145,7 @@ export default async function StudentFile({ params, searchParams }: {
                 </form>
               </>
             )}
-          </p>
+          </div>
         </div>
       )}
 
@@ -241,10 +247,15 @@ export default async function StudentFile({ params, searchParams }: {
         </div>
       )}
 
-      {tab === "academics" && <AcademicsTab studentId={id} termId={term?.id} />}
+      {tab === "academics" && <Panel what="the school record" rows={6}><SchoolLife schoolId={school.id} studentId={id} today={schoolToday(school)} /></Panel>}
 
       {tab === "performance" && (
-        <PerformanceTab schoolId={school.id} studentId={id} classId={s.classId} termId={term?.id} />
+        <>
+          {viewing && <TermPicker className="mb-4" terms={await pickerTerms(school.id, viewing.id)} active={viewing.id} />}
+          <Panel key={viewing?.id} what="the marks" rows={8}>
+            <PerformanceTab schoolId={school.id} studentId={id} classId={viewing ? await classDuring(school.id, id, viewing) : null} termId={viewing?.id} label={viewing ? `${viewing.name}, ${viewing.year.name}` : ""} />
+          </Panel>
+        </>
       )}
 
       {tab === "documents" && (
@@ -401,15 +412,15 @@ function MoreDetails({ slug, s, photoUrl, hasGuardian }: {
 
 /** All configured tests + exam for the current term, converted to their
  *  weights — the at-a-glance version of the printable record. */
-async function PerformanceTab({ schoolId, studentId, classId, termId }: {
-  schoolId: string; studentId: string; classId: string | null; termId?: string;
+async function PerformanceTab({ schoolId, studentId, classId, termId, label }: {
+  schoolId: string; studentId: string; classId: string | null; termId?: string; label: string;
 }) {
   const { getStructure } = await import("@/core/academics");
   const { skillRatings, skillDomains } = await import("@/db/schema");
   const S = await getStructure(schoolId);
   const cls = classId ? S.classById.get(classId) : null;
   if (!cls || !termId) {
-    return <Card><p className="text-sm text-muted-foreground">No current class or term — nothing to show yet.</p></Card>;
+    return <Card><p className="text-sm text-muted-foreground">This child was not in a class in {label || "any term"}, so there are no marks.</p></Card>;
   }
   const preschool = !!S.levelById.get(cls.levelId)?.preschool;
   const printable = `/students/${studentId}/performance/${termId}`;
@@ -424,7 +435,7 @@ async function PerformanceTab({ schoolId, studentId, classId, termId }: {
     return (
       <Card>
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold">Skills this term</h2>
+          <h2 className="font-semibold">Skills</h2>
           <Link href={printable} className="text-[14px] font-medium text-primary">Open printable record →</Link>
         </div>
         <ul className="mt-2 divide-y divide-border text-sm">
@@ -443,93 +454,13 @@ async function PerformanceTab({ schoolId, studentId, classId, termId }: {
   return (
     <Card>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">This term, across every assessment</h2>
+        <h2 className="font-semibold">Every test and the exam</h2>
         <Link href={printable} className="text-[14px] font-medium text-primary">Open printable record →</Link>
       </div>
       <div className="mt-3">
         <PerformanceTable schoolId={schoolId} studentId={studentId} classId={cls.id} termId={termId} />
       </div>
     </Card>
-  );
-}
-
-async function AcademicsTab({ studentId, termId }: { studentId: string; termId?: string }) {
-  const [history, reports, att] = await Promise.all([
-    db.select({ year: academicYears.name, className: classes.name, status: enrollments.status })
-      .from(enrollments)
-      .innerJoin(academicYears, eq(enrollments.yearId, academicYears.id))
-      .innerJoin(classes, eq(enrollments.classId, classes.id))
-      .where(eq(enrollments.studentId, studentId)),
-    db.select({
-      termId: reportCards.termId, name: terms.name, published: reportCards.published,
-      data: reportCards.data, startsAt: terms.startsAt,
-    }).from(reportCards).innerJoin(terms, eq(reportCards.termId, terms.id))
-      .where(eq(reportCards.studentId, studentId)).orderBy(terms.startsAt),
-    termId
-      ? db.select().from(attendanceRecords).where(and(
-          eq(attendanceRecords.studentId, studentId), eq(attendanceRecords.termId, termId)))
-      : [],
-  ]);
-  const present = att.filter((a) => a.status !== "absent").length;
-  // performance over time: average subject total per term (from the immutable
-  // report snapshots), so the office sees the trend at a glance
-  const trend = reports
-    .filter((r) => r.data.subjects.length > 0)
-    .map((r) => ({
-      name: r.name,
-      avg: Math.round(r.data.subjects.reduce((a, x) => a + x.total, 0) / r.data.subjects.length),
-    }));
-  return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <Card>
-        <h2 className="font-semibold">Attendance this term</h2>
-        <p className="mt-2 text-[26px] font-semibold" data-nums="">
-          {att.length ? `${present}/${att.length}` : "—"}
-          <span className="ml-1 text-sm font-normal text-muted-foreground">days present</span>
-        </p>
-      </Card>
-      <Card>
-        <h2 className="font-semibold">Report cards</h2>
-        <ul className="mt-2 space-y-1.5 text-sm">
-          {reports.map((r) => (
-            <li key={r.termId} className="flex justify-between">
-              <Link href={`/students/${studentId}/report/${r.termId}`}
-                className="text-primary underline-offset-2 hover:underline">{r.name} report</Link>
-              <Badge tone={r.published ? "success" : "default"}>{r.published ? "published" : "draft"}</Badge>
-            </li>
-          ))}
-          {reports.length === 0 && <li className="text-muted-foreground">None yet.</li>}
-        </ul>
-      </Card>
-      {trend.length > 0 && (
-        <Card className="md:col-span-2">
-          <h2 className="font-semibold">Performance over time</h2>
-          <p className="mt-0.5 text-[14px] text-muted-foreground">Average score across all subjects, per term.</p>
-          <div className="mt-3 space-y-2">
-            {trend.map((t, i) => (
-              <div key={i} className="flex items-center gap-3 text-sm">
-                <span className="w-28 shrink-0 text-muted-foreground">{t.name}</span>
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, t.avg)}%` }} />
-                </div>
-                <span className="w-10 text-right font-medium" data-nums="">{t.avg}%</span>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-      <Card className="md:col-span-2">
-        <h2 className="font-semibold">Enrolment history</h2>
-        <ul className="mt-2 space-y-1 text-sm">
-          {history.map((h, i) => (
-            <li key={i} className="flex justify-between">
-              <span>{h.year} — {h.className}</span>
-              <span className="capitalize text-muted-foreground">{h.status}</span>
-            </li>
-          ))}
-        </ul>
-      </Card>
-    </div>
   );
 }
 
@@ -635,16 +566,9 @@ async function DocumentsTab({ slug, schoolId, studentId, isAdmin }: {
 async function FeesTab({ slug, schoolId, studentId, paymentNote, isAdmin }: {
   slug: string; schoolId: string; studentId: string; paymentNote: string | null; isAdmin: boolean;
 }) {
-  const invoices = await db.select().from(feeInvoices)
-    .where(and(eq(feeInvoices.schoolId, schoolId), eq(feeInvoices.studentId, studentId)))
-    .orderBy(desc(feeInvoices.createdAt));
-  const pays = invoices.length
-    ? await db.select().from(feePayments)
-        .where(eq(feePayments.invoiceId, invoices[0].id)).orderBy(desc(feePayments.createdAt))
-    : [];
-
   return (
     <div className="space-y-5">
+      <Panel what="the account" rows={6}><Account schoolId={schoolId} studentId={studentId} /></Panel>
       <Card>
         <h2 className="font-semibold">Payment arrangement</h2>
         <p className="mt-0.5 text-[14px] text-muted-foreground">
@@ -664,34 +588,6 @@ async function FeesTab({ slug, schoolId, studentId, paymentNote, isAdmin }: {
 
       {isAdmin && <FeeArrangements slug={slug} schoolId={schoolId} studentId={studentId} />}
 
-      <Card>
-        <h2 className="font-semibold">Invoices</h2>
-        <div className="mt-3">
-          <DataTable head={["Raised", "Total", "Paid", "Balance", "Status", ""]}>
-            {invoices.map((i) => (
-              <Tr key={i.id}>
-                <Td className="text-muted-foreground">{i.createdAt.toISOString().slice(0, 10)}</Td>
-                <Td data-nums="">{ghs(i.totalPesewas)}</Td>
-                <Td data-nums="" className="text-success">{ghs(i.paidPesewas)}</Td>
-                <Td data-nums="" className={i.totalPesewas - i.paidPesewas > 0 ? "text-danger" : "text-success"}>
-                  {ghs(i.totalPesewas - i.paidPesewas)}</Td>
-                <Td><Badge tone={i.status === "paid" ? "success" : i.status === "part_paid" ? "warning" : "danger"}>
-                  {i.status.replace("_", " ")}</Badge></Td>
-                <Td><Link href={`/fees/invoice/${i.id}`} className="text-[12.5px] font-medium text-primary">open →</Link></Td>
-              </Tr>
-            ))}
-          </DataTable>
-        </div>
-        {pays.length > 0 && (
-          <div className="mt-3 text-[13px] text-muted-foreground">
-            <p className="font-medium text-foreground">Payment trail (latest invoice)</p>
-            {pays.map((p) => (
-              <p key={p.id}>{p.createdAt.toISOString().slice(0, 10)} · {ghs(p.amountPesewas)} · via {p.method}
-                {p.receiptNo ? ` · receipt ${p.receiptNo}` : ""}{p.voidedAt ? " · VOID" : ""}</p>
-            ))}
-          </div>
-        )}
-      </Card>
     </div>
   );
 }

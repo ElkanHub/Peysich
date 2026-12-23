@@ -252,8 +252,11 @@ export async function recordPayment(slug: string, invoiceId: string, f: FormData
   if (!(amount > 0)) redirect(withFlash(back, "Type an amount above zero — nothing was saved.", { error: true }));
   if (method !== "cash" && !reference)
     redirect(withFlash(back, `A ${method === "momo" ? "MoMo" : "bank"} payment needs its reference — nothing was saved.`, { error: true }));
+  // a debt that moved to a later bill is paid there, or both bills would show it
+  const { payableBill } = await import("@/modules/fees/engine");
+  const moved = await payableBill(school.id, invoiceId);
   const r = await recordPaymentFor(school, {
-    invoiceId, amountPesewas: amount, method,
+    invoiceId: moved?.id ?? invoiceId, amountPesewas: amount, method,
     reference: reference || undefined,
     note: String(f.get("note") || "") || undefined,
     byUserId: user.id,

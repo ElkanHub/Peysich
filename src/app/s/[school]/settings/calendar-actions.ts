@@ -21,7 +21,7 @@ export async function updateTermDates(slug: string, termId: string, f: FormData)
     .where(and(eq(terms.id, termId), eq(terms.schoolId, school.id)));
   if (!t) redirect(`/settings?flash=error`);
   const siblings = await db.select().from(terms)
-    .where(and(eq(terms.schoolId, school.id), eq(terms.yearId, t.yearId), ne(terms.id, termId)));
+    .where(and(eq(terms.schoolId, school.id), ne(terms.id, termId)));
   if (siblings.some((s) => startsAt <= s.endsAt && endsAt >= s.startsAt))
     redirect(`/settings?err=termoverlap`);
   await db.update(terms).set({ startsAt, endsAt })

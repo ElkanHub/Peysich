@@ -1,9 +1,9 @@
-import { and, eq, inArray, sql, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, lt } from "drizzle-orm";
 import { db } from "@/db";
 import {
   students, classes, terms, feeTypes, feeItems, feeInvoices, feeInvoiceLines,
   feePayments, feeAdjustments, scholarships, studentScholarships, ledgerEntries,
-  docCounters, guardians, studentGuardians,
+  docCounters, guardians, studentGuardians, academicYears,
 } from "@/db/schema";
 import { uid } from "@/lib/utils";
 import { getFeesConfig } from "./config";
@@ -43,6 +43,66 @@ export async function balancesFor(schoolId: string, studentIds: string[]) {
     .where(and(eq(ledgerEntries.schoolId, schoolId), inArray(ledgerEntries.studentId, studentIds)))
     .groupBy(ledgerEntries.studentId);
   return new Map(rows.map((r) => [r.studentId, Number(r.bal)]));
+}
+
+export type ChildBill = {
+  id: string; invoiceNo: string | null; termId: string; term: string; year: string; startsAt: string; dueDate: string | null; createdAt: Date;
+  totalPesewas: number; paidPesewas: number;
+  /** what this term itself cost: the total without what came from before */
+  ownPesewas: number; broughtPesewas: number;
+  /** still to pay ON THIS BILL. A debt that went onto a later bill is that bill's now: 0 here */
+  owesPesewas: number; movedPesewas: number; movedTo: string | null;
+};
+
+/** A child's bills over the years, newest first, without counting a debt twice:
+ *  what is left on an old bill is carried onto the next one, so adding the
+ *  bills up is wrong. The balance is always the ledger's (studentBalance). */
+export async function billsOf(schoolId: string, studentId: string): Promise<ChildBill[]> {
+  const [rows, carried] = await Promise.all([
+    db.select({ i: feeInvoices, term: terms.name, startsAt: terms.startsAt, year: academicYears.name }).from(feeInvoices)
+      .innerJoin(terms, eq(terms.id, feeInvoices.termId)).innerJoin(academicYears, eq(academicYears.id, terms.yearId))
+      .where(and(eq(feeInvoices.schoolId, schoolId), eq(feeInvoices.studentId, studentId))),
+    db.select({ id: feeInvoiceLines.invoiceId, p: feeInvoiceLines.amountPesewas }).from(feeInvoiceLines)
+      .innerJoin(feeInvoices, eq(feeInvoices.id, feeInvoiceLines.invoiceId))
+      .where(and(eq(feeInvoices.schoolId, schoolId), eq(feeInvoices.studentId, studentId), eq(feeInvoiceLines.source, "carry_forward"))),
+  ]);
+  const brought = new Map(carried.map((c) => [c.id, c.p]));
+  rows.sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+  return rows.map((r, n) => {
+    const left = Math.max(0, r.i.totalPesewas - r.i.paidPesewas);
+    // the nearest later bill that brought something forward took this debt with it
+    const taker = left > 0 ? rows.slice(0, n).reverse().find((x) => (brought.get(x.i.id) ?? 0) > 0) : undefined;
+    const b = brought.get(r.i.id) ?? 0;
+    return { id: r.i.id, invoiceNo: r.i.invoiceNo, termId: r.i.termId, term: r.term, year: r.year, startsAt: r.startsAt, dueDate: r.i.dueDate, createdAt: r.i.createdAt,
+      totalPesewas: r.i.totalPesewas, paidPesewas: r.i.paidPesewas, broughtPesewas: b, ownPesewas: r.i.totalPesewas - b,
+      owesPesewas: taker ? 0 : left, movedPesewas: taker ? left : 0, movedTo: taker ? `${taker.term}, ${taker.year}` : null };
+  });
+}
+
+/** The bill a payment belongs on: this one, or the later bill its debt moved to. */
+export async function payableBill(schoolId: string, invoiceId: string): Promise<{ id: string; term: string; year: string } | null> {
+  const [i] = await db.select({ s: feeInvoices.studentId }).from(feeInvoices).where(and(eq(feeInvoices.id, invoiceId), eq(feeInvoices.schoolId, schoolId)));
+  if (!i) return null;
+  const all = await billsOf(schoolId, i.s);
+  const me = all.find((b) => b.id === invoiceId);
+  if (!me?.movedTo) return null;
+  const last = all.slice(0, all.indexOf(me)).reverse().find((b) => b.broughtPesewas > 0 && !b.movedTo) ?? all.find((b) => !b.movedTo);
+  return last ? { id: last.id, term: last.term, year: last.year } : null;
+}
+
+/** Children who have left and still owe, with the bill to take the money on. */
+export async function leaversOwing(schoolId: string) {
+  const bal = sql<number>`sum(${ledgerEntries.debitPesewas} - ${ledgerEntries.creditPesewas})`;
+  const rows = await db.select({ id: students.id, firstName: students.firstName, lastName: students.lastName, exitDate: students.exitDate, owes: bal })
+    .from(students).innerJoin(ledgerEntries, eq(ledgerEntries.studentId, students.id))
+    .where(and(eq(students.schoolId, schoolId), inArray(students.status, ["left", "alumni"])))
+    .groupBy(students.id).having(sql`${bal} > 0`).orderBy(sql`${bal} desc`);
+  if (!rows.length) return [];
+  const last = await db.selectDistinctOn([feeInvoices.studentId], { s: feeInvoices.studentId, id: feeInvoices.id }).from(feeInvoices)
+    .innerJoin(terms, eq(terms.id, feeInvoices.termId))
+    .where(and(eq(feeInvoices.schoolId, schoolId), inArray(feeInvoices.studentId, rows.map((r) => r.id)))).orderBy(feeInvoices.studentId, desc(terms.startsAt));
+  const bill = new Map(last.map((l) => [l.s, l.id]));
+  return rows.map((r) => ({ ...r, owes: Number(r.owes), invoiceId: bill.get(r.id) ?? null }));
 }
 
 // ── generation: catalog + flags + scholarships + adjustments + arrears ──

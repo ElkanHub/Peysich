@@ -1,3 +1,4 @@
+import { payableBill } from "@/modules/fees/engine";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq, desc } from "drizzle-orm";
@@ -30,6 +31,7 @@ export default async function InvoicePage({ params }: {
   if (!isAdmin && !(await assertParentOf(school.id, user.id, d.student.id))) notFound();
   const canRecord = isAdmin && await canFeeAction(school.id, user.id, user.role, "record");
   const owing = Math.max(0, d.invoice.totalPesewas - d.invoice.paidPesewas);
+  const moved = owing > 0 ? await payableBill(school.id, d.invoice.id) : null;
   const color = d.school.branding.primaryColor || "#5E1D3E";
   const b = d.school.branding;
 
@@ -66,9 +68,12 @@ export default async function InvoicePage({ params }: {
             {d.student.firstName} {d.student.lastName} · {d.className ?? "—"} · {d.termName}
           </p>
           <h2 className="mt-1 text-[22px] font-bold" data-nums="">
-            {owing ? <>Owes <span className="text-danger">{ghs(owing)}</span></> : <span className="text-success">Fully paid ✓</span>}
+            {moved ? <span className="text-muted-foreground">{ghs(owing)} moved on</span> : owing ? <>Owes <span className="text-danger">{ghs(owing)}</span></> : <span className="text-success">Fully paid ✓</span>}
           </h2>
-          {canRecord ? (
+          {moved ? (
+            <p className="mt-2 text-[14.5px]">This was carried to the <b>{moved.term}, {moved.year}</b> bill, so it is paid there.{" "}
+              <Link href={`/fees/invoice/${moved.id}`} className="font-semibold text-primary">Open that bill →</Link></p>
+          ) : canRecord ? (
             owing > 0 || pays.length === 0 ? (
               <PaymentForm action={recordPayment.bind(null, slug, d.invoice.id)}
                 owingGhs={owing ? (owing / 100).toFixed(2) : ""} />
@@ -80,7 +85,7 @@ export default async function InvoicePage({ params }: {
               Your access doesn&apos;t include recording payments — ask a full admin under Settings → Team &amp; access.
             </p>
           )}
-          {canRecord && owing > 0 && (
+          {canRecord && owing > 0 && !moved && (
             <p className="mt-2 text-[12.5px] text-muted-foreground">
               Paying more than the balance becomes credit on the child&apos;s balance. A wrong entry is voided from its receipt, never deleted.
             </p>

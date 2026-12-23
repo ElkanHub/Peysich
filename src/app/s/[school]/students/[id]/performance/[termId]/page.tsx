@@ -1,3 +1,4 @@
+import { classDuring } from "@/core/placement";
 import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
@@ -42,18 +43,19 @@ export default async function PerformanceSheet({ params }: {
     if (!s.classId || !scope?.allClassIds.has(s.classId)) notFound();
   }
 
-  const [t] = await db.select().from(terms).where(eq(terms.id, termId));
+  const [t] = await db.select().from(terms).where(and(eq(terms.id, termId), eq(terms.schoolId, school.id)));
   if (!t) notFound();
+  const classId = await classDuring(school.id, id, t); // where they sat then, not where they sit now
   const [y] = await db.select().from(academicYears).where(eq(academicYears.id, t.yearId));
   const S = await getStructure(school.id);
-  const cls = s.classId ? S.classById.get(s.classId) : null;
+  const cls = classId ? S.classById.get(classId) : null;
   const preschool = cls ? !!S.levelById.get(cls.levelId)?.preschool : false;
 
   const [marks, sheets, pubs, [scheme]] = await Promise.all([
     db.select().from(componentScores).where(and(
       eq(componentScores.studentId, id), eq(componentScores.termId, termId))),
     db.select().from(scoreSheets).where(and(
-      eq(scoreSheets.schoolId, school.id), eq(scoreSheets.termId, termId))),
+      eq(scoreSheets.schoolId, school.id), eq(scoreSheets.termId, termId), eq(scoreSheets.classId, classId ?? ""))),
     db.select().from(scorePublications).where(and(
       eq(scorePublications.schoolId, school.id), eq(scorePublications.termId, termId))),
     db.select().from(gradingSchemes).where(eq(gradingSchemes.schoolId, school.id)),
@@ -118,7 +120,7 @@ export default async function PerformanceSheet({ params }: {
 
   const cfg = getReportConfig(school.settings);
   const ds = cfg.signatures ? await getDocSign(school) : null;
-  const signer = cfg.signatures ? await getClassSigner(school.id, s.classId) : null;
+  const signer = cfg.signatures ? await getClassSigner(school.id, classId) : null;
   const photoUrl = cfg.studentPhoto && s.photoUrl && r2Enabled
     ? await presignDownload(s.photoUrl) : null;
   const logoUrl = cfg.logo && b.logoUrl && r2Enabled

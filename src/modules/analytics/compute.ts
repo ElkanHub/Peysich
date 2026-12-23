@@ -347,7 +347,7 @@ export async function computeSnapshot(
   const offered = apps.filter((a) => a.offerAt || ["offer", "admitted"].includes(a.status)).length;
   const admittedN = apps.filter((a) => a.status === "admitted").length;
   const exitsThisYear = roster.filter((s) => s.status === "left" &&
-    s.exitDate && s.exitDate >= `${new Date().getFullYear()}-01-01`);
+    s.exitDate && s.exitDate >= `${today.slice(0, 4)}-01-01`);
   const exitCount = new Map<string, number>();
   for (const s of exitsThisYear) {
     const r = s.exitReason ?? "other";
@@ -450,13 +450,13 @@ export async function getSnapshot(
   if (!force) {
     const [row] = await db.select().from(analyticsSnapshots).where(and(
       eq(analyticsSnapshots.schoolId, school.id), eq(analyticsSnapshots.day, today)));
-    if (row) {
+    if (row && row.termId === (term?.id ?? null)) { // the term can change within a day: closed, opened, a test date
       try { return JSON.parse(row.data) as Snapshot; } catch { /* recompute */ }
     }
   }
   const snap = await computeSnapshot(school, term);
-  await db.delete(analyticsSnapshots).where(and(
-    eq(analyticsSnapshots.schoolId, school.id), eq(analyticsSnapshots.day, today)));
+  // it is a cache of today: yesterday's is worth nothing, and they are big
+  await db.delete(analyticsSnapshots).where(eq(analyticsSnapshots.schoolId, school.id));
   await db.insert(analyticsSnapshots).values({
     schoolId: school.id, day: today, termId: snap.termId, data: JSON.stringify(snap),
   });

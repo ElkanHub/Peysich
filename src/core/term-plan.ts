@@ -5,6 +5,7 @@ import { classes, componentScores, feeInvoices, reportCards, students, termDates
 import { getStructure } from "./academics";
 import { getHolidayMap, isWeekend } from "./calendar";
 import { listTerms, type TermRow } from "./terms";
+import { yearEndOf } from "./year-end";
 import { PLAN_KINDS, type Facts, type PlanDate, type PlanKind } from "./term-phase";
 
 /** The plan of one term, in the order the dates are listed. */
@@ -55,19 +56,19 @@ export async function isSchoolDay(schoolId: string, iso: string) {
 /** Everything needsToday() decides from. */
 export async function termFacts(schoolId: string, term: Pick<TermRow, "id" | "startsAt" | "endsAt">, today: string, registersUnmarked: number): Promise<Facts> {
   const next = await nextTermOf(schoolId, term);
-  const [[st], [bills], [late], [rc], sheets, schoolDay, nextPlan] = await Promise.all([
+  const [[st], [bills], [late], [rc], sheets, schoolDay, nextPlan, end] = await Promise.all([
     db.select({ n: sql<number>`count(*)` }).from(students).where(and(eq(students.schoolId, schoolId), eq(students.status, "active"))),
     db.select({ n: sql<number>`count(*)` }).from(feeInvoices).where(and(eq(feeInvoices.schoolId, schoolId), eq(feeInvoices.termId, term.id))),
     db.select({ n: sql<number>`count(*)`, p: sql<number>`coalesce(sum(${feeInvoices.totalPesewas} - ${feeInvoices.paidPesewas}), 0)` }).from(feeInvoices)
       .where(and(eq(feeInvoices.schoolId, schoolId), eq(feeInvoices.termId, term.id),
         sql`${feeInvoices.paidPesewas} < ${feeInvoices.totalPesewas}`, sql`${feeInvoices.dueDate} < ${today}`)),
     db.select({ n: sql<number>`count(*)` }).from(reportCards).where(and(eq(reportCards.termId, term.id), eq(reportCards.published, true))),
-    scoreSheetStatus(schoolId, term.id), isSchoolDay(schoolId, today), next ? getPlan(next.id) : [],
+    scoreSheetStatus(schoolId, term.id), isSchoolDay(schoolId, today), next ? getPlan(next.id) : [], yearEndOf(schoolId),
   ]);
   return {
     schoolDay: schoolDay && today >= term.startsAt && today <= term.endsAt, registersUnmarked,
     students: Number(st.n), bills: Number(bills.n), overdueCount: Number(late.n), overduePesewas: Number(late.p),
-    sheets: sheets.sheets.length, sheetsMissing: sheets.missing.length, reportsOut: Number(rc.n), nextPlanned: nextPlan.length > 0,
+    sheets: sheets.sheets.length, sheetsMissing: sheets.missing.length, reportsOut: Number(rc.n), nextPlanned: nextPlan.length > 0, yearToClose: end.ok,
   };
 }
 

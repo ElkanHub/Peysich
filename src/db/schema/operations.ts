@@ -178,7 +178,7 @@ export const assignments = pgTable("assignments", {
   dueDate: date("due_date").notNull(),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-}, (t) => [index("asg_school_class").on(t.schoolId, t.classId, t.dueDate)]);
+}, (t) => [index("asg_school_class").on(t.schoolId, t.classId, t.dueDate), index("asg_school_due").on(t.schoolId, t.dueDate)]);
 
 export const submissions = pgTable("submissions", {
   assignmentId: text("assignment_id").notNull().references(() => assignments.id, { onDelete: "cascade" }),
@@ -290,6 +290,7 @@ export const feeInvoices = pgTable("fee_invoices", {
 }, (t) => [
   uniqueIndex("inv_student_term").on(t.studentId, t.termId),
   index("inv_school_status").on(t.schoolId, t.status),
+  index("inv_school_term").on(t.schoolId, t.termId),
 ]);
 
 /** The invoice's line items — FROZEN at generation. Catalog edits after
@@ -316,7 +317,7 @@ export const feePayments = pgTable("fee_payments", {
   recordedBy: text("recorded_by"), // user id of the cashier/admin
   voidedBy: text("voided_by"), voidedAt: timestamp("voided_at"), // void ≠ delete
   createdAt: timestamp("created_at").notNull().defaultNow(),
-}, (t) => [index("pay_school").on(t.schoolId, t.createdAt)]);
+}, (t) => [index("pay_school").on(t.schoolId, t.createdAt), index("pay_invoice").on(t.invoiceId)]);
 
 /** Append-only money journal per student: every event is one row, balance
  *  is always the sum. Corrections are offsetting entries — rows are never

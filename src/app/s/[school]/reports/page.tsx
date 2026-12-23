@@ -1,3 +1,7 @@
+import { rosterOf } from "@/core/placement";
+import { pickerTerms } from "@/core/terms";
+import { SoftLink } from "@/ui/soft-link";
+import { TermPicker } from "@/ui/term-picker";
 import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq, sql } from "drizzle-orm";
@@ -8,7 +12,7 @@ import { termState } from "@/core/terms";
 import { TermBanner } from "@/ui/term-banner";
 import { getStructure, SECTIONS, SECTION_LABELS, type Section } from "@/core/academics";
 import { getReportConfig, REPORT_CONFIG_LABELS, REPORT_CONFIG_DEFAULTS, type ReportConfig } from "@/modules/assessment/report-config";
-import { Card, PageHeader, Badge, Empty, btnCls, btnGhostCls } from "@/ui/kit";
+import { Card, PageHeader, Badge, Empty, Tabs, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import { ConfirmButton } from "@/ui/confirm";
 import { cn } from "@/lib/utils";
@@ -56,7 +60,7 @@ const fmtDate = (d: Date) =>
  *  Nothing is edited here except the paper's design. */
 export default async function Reports({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ c?: string; t?: string }>;
+  searchParams: Promise<{ c?: string; t?: string; v?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
@@ -71,6 +75,7 @@ export default async function Reports({ params, searchParams }: {
   ]);
   const term = allTerms.find((x) => x.id === sp.t) ?? current;
   const viewingPast = term.id !== current.id;
+  const view = sp.v === "records" || (sp.v === "design" && !viewingPast) ? sp.v : "send";
   const yearName = new Map(yrs.map((y) => [y.id, y.name]));
 
   const S = await getStructure(school.id);
@@ -140,12 +145,8 @@ export default async function Reports({ params, searchParams }: {
 
   const allClasses = [...preClasses, ...testClasses];
   const activeClass = allClasses.find((c) => c.id === sp.c) ?? testClasses[0] ?? preClasses[0];
-  const roster = activeClass
-    ? await db.select({ id: students.id, firstName: students.firstName, lastName: students.lastName })
-        .from(students).where(and(eq(students.schoolId, school.id),
-          eq(students.classId, activeClass.id), eq(students.status, "active")))
-        .orderBy(students.lastName)
-    : [];
+  // the children of that class in THAT term
+  const roster = view === "records" && activeClass ? await rosterOf(school.id, activeClass.id, term) : [];
   const withReport = new Set((await db.select({ studentId: reportCards.studentId })
     .from(reportCards).where(and(eq(reportCards.schoolId, school.id),
       eq(reportCards.termId, term.id), eq(reportCards.published, true))))
@@ -153,31 +154,18 @@ export default async function Reports({ params, searchParams }: {
 
   return (
     <div>
-      <PageHeader title="Report cards"
-        sub={`${yearName.get(term.yearId)} · ${term.name} · what families receive — sent per test, tracked separately`} />
-
-      {/* records are term-scoped and year-scoped — every past term stays reachable */}
-      <div className="chip-row mb-4 flex flex-wrap items-center gap-2">
-        {[...yrs].sort((a, b) => b.startsAt.localeCompare(a.startsAt)).map((y) => (
-          <span key={y.id} className="flex items-center gap-1.5">
-            <span className="text-[13px] font-medium text-muted-foreground" data-nums="">{y.name}:</span>
-            {allTerms.filter((x) => x.yearId === y.id)
-              .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-              .map((x) => (
-                <Link key={x.id} href={`/reports?t=${x.id}`}
-                  className={`rounded-full px-2.5 py-1 text-[13px] font-medium ${x.id === term.id
-                    ? "bg-brand-container text-on-brand-container" : "border border-border hover:bg-muted"}`}>
-                  {x.name}
-                </Link>
-              ))}
-          </span>
-        ))}
-      </div>
+      <PageHeader title="Report cards" sub="What families receive, and every card already sent"
+        action={<TermPicker terms={await pickerTerms(school.id, term.id)} active={term.id} />} />
+      <Tabs active={view} tabs={[
+        { key: "send", label: viewingPast ? "What was sent" : "Send", href: `/reports?t=${term.id}` },
+        { key: "records", label: "Children", href: `/reports?v=records&t=${term.id}` },
+        ...(viewingPast ? [] : [{ key: "design", label: "Design", href: "/reports?v=design" }]),
+      ]} />
       {viewingPast && <TermBanner term={{ ...term, state: termState(term, schoolToday(school)), year: { name: yearName.get(term.yearId) ?? "" } }} />}
 
       {/* ── sent to parents: one row per test, its own state, nothing blurred ── */}
       {/* ── sent to parents: one bordered row per send, same shape every time ── */}
-      <section className="mb-6">
+      {view === "send" && <section className="mb-6">
         <div className="mb-2.5 flex items-baseline justify-between gap-3">
           <h2 className="text-[16px] font-semibold">{viewingPast ? `Sent to parents in ${term.name}` : "Sent to parents this term"}</h2>
           <Link href="/assessment/matrix" className="shrink-0 text-[13.5px] font-medium text-primary">Missing scores →</Link>
@@ -280,10 +268,10 @@ export default async function Reports({ params, searchParams }: {
             )}
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* ── how the paper looks ── */}
-      <Card className="mb-5">
+      {view === "design" && <Card className="mb-5">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="font-semibold">Report design</h2>
           <Link href="/settings" className="text-[13.5px] font-medium text-primary">
@@ -304,21 +292,21 @@ export default async function Reports({ params, searchParams }: {
           </div>
           <SubmitButton className={cn(bigBtn, "mt-3")} pendingText="Saving…">Save design</SubmitButton>
         </form>
-      </Card>
+      </Card>}
 
       {/* ── read-only records browser ── */}
-      <Card>
-        <h2 className="font-semibold">The records</h2>
+      {view === "records" && <Card>
+        <h2 className="font-semibold">{activeClass?.name ?? "The records"} <span className="text-[14px] font-normal text-muted-foreground" data-nums="">{roster.length} children</span></h2>
         <p className="mt-1 text-[13.5px] text-muted-foreground">
           Open any child&apos;s record exactly as it prints. Reading only — marks are edited under Assessment.
         </p>
         <div className="chip-row mt-3 flex flex-wrap gap-1.5">
           {allClasses.map((c) => (
-            <Link key={c.id} href={`?c=${c.id}&t=${term.id}`}
+            <SoftLink key={c.id} href={`/reports?v=records&c=${c.id}&t=${term.id}`}
               className={`inline-flex min-h-11 items-center rounded-md border px-3 text-[13.5px] font-medium sm:min-h-0 sm:py-1 ${c.id === activeClass?.id
                 ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
               {c.name}
-            </Link>
+            </SoftLink>
           ))}
         </div>
         <ul className="mt-3 divide-y divide-border text-sm">
@@ -334,9 +322,9 @@ export default async function Reports({ params, searchParams }: {
               </span>
             </li>
           ))}
-          {roster.length === 0 && <li className="py-2 text-muted-foreground">No active students in this class.</li>}
+          {roster.length === 0 && <li className="py-2 text-muted-foreground">Nobody was in this class that term.</li>}
         </ul>
-      </Card>
+      </Card>}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import {
-  students, classes, enrollments, academicYears, feeInvoices, attendanceRecords,
+  students, classes, enrollments, academicYears, ledgerEntries, attendanceRecords,
 } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { getDocSign } from "@/core/doc-sign";
@@ -35,10 +35,10 @@ export default async function LeavingCertificate({ params }: {
       .innerJoin(classes, eq(enrollments.classId, classes.id))
       .where(eq(enrollments.studentId, id)).orderBy(academicYears.startsAt),
     db.select({
-      billed: sql<number>`coalesce(sum(total_pesewas), 0)`,
-      paid: sql<number>`coalesce(sum(paid_pesewas), 0)`,
-    }).from(feeInvoices).where(and(
-      eq(feeInvoices.schoolId, school.id), eq(feeInvoices.studentId, id))),
+      billed: sql<number>`coalesce(sum(debit_pesewas), 0)`,
+      paid: sql<number>`coalesce(sum(credit_pesewas), 0)`,
+    }).from(ledgerEntries).where(and(
+      eq(ledgerEntries.schoolId, school.id), eq(ledgerEntries.studentId, id))),
     db.select({
       present: sql<number>`count(*) filter (where status != 'absent')`,
       total: sql<number>`count(*)`,

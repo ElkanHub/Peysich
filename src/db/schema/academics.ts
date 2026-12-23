@@ -16,6 +16,7 @@ export const attendanceRecords = pgTable("attendance_records", {
 }, (t) => [
   uniqueIndex("att_unique").on(t.studentId, t.date),
   index("att_school_class_date").on(t.schoolId, t.classId, t.date),
+  index("att_school_date").on(t.schoolId, t.date),
   index("att_school_student_term").on(t.schoolId, t.studentId, t.termId),
 ]);
 
@@ -69,9 +70,11 @@ export const reportCards = pgTable("report_cards", {
     attendance: { present: number; total: number };
     skills?: { domain: string; rating: string }[];
     teacherRemark?: string;
+    /** the class as it was then (older cards were sent without it) */
+    className?: string;
   }>().notNull(),
   publishedAt: timestamp("published_at"),
-}, (t) => [uniqueIndex("report_student_term").on(t.studentId, t.termId)]);
+}, (t) => [uniqueIndex("report_student_term").on(t.studentId, t.termId), index("report_school_term").on(t.schoolId, t.termId)]);
 
 // ── preschool skills-based assessment (doc 05: a mode, not a module) ──
 export const skillDomains = pgTable("skill_domains", {

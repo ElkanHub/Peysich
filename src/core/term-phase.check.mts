@@ -58,6 +58,7 @@ assert.deepEqual(keys("2026-12-20", "ended"), ["scores", "reports", "close", "fe
 assert.deepEqual(keys("2027-01-20", "ended"), ["close", "fees"]);
 assert.deepEqual(keys("2026-12-20", "closed"), ["year"]);
 assert.deepEqual(needsToday(T("closed"), plan, "2026-12-20", F, { name: "Term 2", startsAt: "2027-01-11" }).map((n) => n.key), ["next"]);
+assert.deepEqual(needsToday(T("closed"), plan, "2026-12-20", { ...F, nextPlanned: true, yearToClose: true }, { name: "Term 1", startsAt: "2027-09-07" }).map((n) => n.key), ["year"]);
 assert.deepEqual(needsToday(T("closed"), plan, "2026-12-20", { ...F, nextPlanned: true }, { name: "Term 2", startsAt: "2027-01-11" }), []);
 
 // reminders go out once each, on their day

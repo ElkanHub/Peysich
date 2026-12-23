@@ -1,8 +1,9 @@
+import { classesDuring } from "@/core/placement";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   componentScores, scoreSheets, assessmentComponents, gradingSchemes, reportCards,
-  students, subjects, attendanceRecords, terms, classes, levels, skillDomains, skillRatings,
+  students, subjects, attendanceRecords, academicYears, terms, classes, levels, skillDomains, skillRatings,
 } from "@/db/schema";
 import { uid } from "@/lib/utils";
 
@@ -55,6 +56,19 @@ async function computeStudent(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The children of a term with the class they sat in then. In the running year
+ *  that is the active roll; for an earlier year (a term reopened to correct a
+ *  card) it is whoever was enrolled, wherever they are now. */
+async function childrenOf(schoolId: string, termId: string) {
+  const [t] = await db.select().from(terms).where(and(eq(terms.id, termId), eq(terms.schoolId, schoolId)));
+  if (!t) return [];
+  const [y] = await db.select({ current: academicYears.isCurrent }).from(academicYears).where(eq(academicYears.id, t.yearId));
+  const kids = await db.select({ id: students.id }).from(students)
+    .where(and(eq(students.schoolId, schoolId), y?.current ? eq(students.status, "active") : sql`${students.status} <> 'draft'`));
+  const at = await classesDuring(schoolId, kids.map((k) => k.id), t);
+  return kids.filter((k) => at.has(k.id)).map((k) => ({ id: k.id, classId: at.get(k.id)! }));
+}
+
 /** Publish all report cards for a term; locks score entry. Idempotent. */
 export async function publishTermReports(schoolId: string, termId: string) {
   let [scheme] = await db.select().from(gradingSchemes).where(eq(gradingSchemes.schoolId, schoolId));
@@ -62,8 +76,7 @@ export async function publishTermReports(schoolId: string, termId: string) {
     await db.insert(gradingSchemes).values({ schoolId });
     [scheme] = await db.select().from(gradingSchemes).where(eq(gradingSchemes.schoolId, schoolId));
   }
-  const roster = await db.select({ id: students.id, classId: students.classId }).from(students)
-    .where(and(eq(students.schoolId, schoolId), eq(students.status, "active")));
+  const roster = await childrenOf(schoolId, termId);
   const cls = await db.select().from(classes).where(eq(classes.schoolId, schoolId));
   const lvs = await db.select().from(levels).where(eq(levels.schoolId, schoolId));
   const preschoolClass = new Set(cls
@@ -97,6 +110,7 @@ export async function publishTermReports(schoolId: string, termId: string) {
       subjects: subjectRows,
       attendance: { present: Number(att?.present ?? 0), total: Number(att?.total ?? 0) },
       ...(skills?.length ? { skills } : {}),
+      className: cls.find((c) => c.id === s.classId)?.name,
     };
     await db.insert(reportCards)
       .values({ id: uid(), schoolId, studentId: s.id, termId, published: true, data, publishedAt: new Date() })
@@ -122,9 +136,7 @@ export async function publishPreschoolReports(schoolId: string, termId: string) 
   const preschoolClass = new Set(cls
     .filter((c) => lvs.find((l) => l.id === c.levelId)?.preschool).map((c) => c.id));
   const domainName = new Map(domains.map((d) => [d.id, d.name]));
-  const roster = (await db.select({ id: students.id, classId: students.classId }).from(students)
-    .where(and(eq(students.schoolId, schoolId), eq(students.status, "active"))))
-    .filter((s) => s.classId && preschoolClass.has(s.classId));
+  const roster = (await childrenOf(schoolId, termId)).filter((s) => s.classId && preschoolClass.has(s.classId));
 
   let published = 0;
   for (const s of roster) {
@@ -140,6 +152,7 @@ export async function publishPreschoolReports(schoolId: string, termId: string) 
       subjects: [],
       attendance: { present: Number(att?.present ?? 0), total: Number(att?.total ?? 0) },
       skills: rs.map((r) => ({ domain: domainName.get(r.domainId) ?? "", rating: r.rating })),
+      className: cls.find((c) => c.id === s.classId)?.name,
     };
     await db.insert(reportCards)
       .values({ id: uid(), schoolId, studentId: s.id, termId, published: true, data, publishedAt: new Date() })

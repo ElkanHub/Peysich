@@ -1,4 +1,5 @@
 import { getPlan } from "@/core/term-plan";
+import { yearEndOf } from "@/core/year-end";
 import { inWords, PLAN_WORDS, upcoming } from "@/core/term-phase";
 import { schoolToday } from "@/core/clock";
 import Link from "next/link";
@@ -40,7 +41,8 @@ export async function TermPulseBar({ school, slug, admin, family }: {
   const ahead = upcoming(term, (await getPlan(term.id)).filter((p) => !family || p.kind !== "scores_due"), today)
     .find((u) => !(u.now && u.label === PLAN_WORDS.midterm.label)); // the break already shows as "no school today"
   const overdue = term.state === "ended" && today > addDays(term.endsAt, CORRECTION_DAYS);
-  const canOpen = admin && schoolWritable(school.status) && next && (term.state === "closed" || term.state === "upcoming");
+  const yearDone = !!admin && term.state === "closed" && (await yearEndOf(school.id)).ok;
+  const canOpen = admin && !yearDone && schoolWritable(school.status) && next && (term.state === "closed" || term.state === "upcoming");
 
   return (
     <TermPulse termName={term.name} week={current} total={total} phase={phase}
@@ -62,7 +64,7 @@ export async function TermPulseBar({ school, slug, admin, family }: {
           </SubmitButton>
         </form>
       )}
-      {admin && term.state === "closed" && !next && (
+      {admin && term.state === "closed" && yearDone && (
         <Link href="/settings/promotion" className={btnGhostCls + " h-8 px-3.5 text-[13px]"}>Close the year</Link>
       )}
     </TermPulse>

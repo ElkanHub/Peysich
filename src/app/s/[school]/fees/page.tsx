@@ -1,13 +1,16 @@
+import { classesDuring } from "@/core/placement";
+import { Filters, Pagination } from "@/ui/list-controls";
+import { TermPicker } from "@/ui/term-picker";
 import { schoolToday } from "@/core/clock";
 import Link from "next/link";
-import { and, eq, sql, inArray, gte } from "drizzle-orm";
+import { and, eq, sql, inArray, gte, isNotNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import {
   feeInvoices, feeInvoiceLines, feePayments, ledgerEntries, students, classes,
   levels, guardians, studentGuardians, user as userTable,
 } from "@/db/schema";
 import { requireModule } from "@/core/school-context";
-import { getViewingTerm } from "@/core/terms";
+import { getViewingTerm, pickerTerms } from "@/core/terms";
 import { TermBanner } from "@/ui/term-banner";
 import { getParentChildren } from "@/core/portal";
 import { canFeeAction } from "@/core/access";
@@ -15,20 +18,22 @@ import { getFeesConfig, getRemindersSent, reminderBody, confirmTail, ghs } from 
 import { render } from "@/messaging/render";
 import { smsParts } from "@/messaging/sms-parts";
 import { costSentence, quoteSms } from "@/messaging/wallet";
-import { generateInvoicesForTerm } from "@/modules/fees/engine";
+import { billsOf, generateInvoicesForTerm, leaversOwing } from "@/modules/fees/engine";
 import { HowToPay } from "@/modules/fees/how-to-pay";
 import { generateInvoices, sendFeeReminders } from "./actions";
-import { Card, PageHeader, Stat, StatStrip, Spot, Empty, Badge, Tabs, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
+import { Card, PageHeader, Stat, StatStrip, Spot, Empty, Badge, Row, RowList, Tabs, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
 import { ConfirmButton } from "@/ui/confirm";
 import { ChildAvatar } from "@/ui/child-avatar";
 
+/** No decimals: for a tile or a short line, where the exact figure is a tap away. */
+const cedis = (p: number) => `GHS ${Math.round(p / 100).toLocaleString("en-GB")}`;
 const big = btnCls + " h-11 text-[14.5px]";
-const bigGhost = btnGhostCls + " h-11 text-[14.5px]";
+const bigGhost = btnGhostCls + " h-11 text-[14.5px] text-foreground";
 const bigBtn = btnCls + " h-11 text-[14.5px]";
 
 export default async function Fees({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ q?: string; c?: string; f?: string; child?: string; tab?: string; t?: string }>;
+  searchParams: Promise<{ q?: string; c?: string; f?: string; child?: string; tab?: string; t?: string; page?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
@@ -40,7 +45,7 @@ export default async function Fees({ params, searchParams }: {
 
   // ═══ parent: the fee stub — everything about their children's money ═══
   if (user.role === "parent") {
-    const kids = (await getParentChildren(school.id, user.id, term.id)).filter((k) => k.classId);
+    const kids = (await getParentChildren(school.id, user.id, term.id)).filter((k) => k.classId || k.owingPesewas > 0);
     if (!kids.length) return <Empty title="No children linked" hint="Please contact the school office." />;
     const active = kids.find((k) => k.id === sp.child) ?? kids[0];
     const [[inv], ledger] = await Promise.all([
@@ -62,7 +67,8 @@ export default async function Fees({ params, searchParams }: {
         .where(and(eq(feePayments.schoolId, school.id), eq(feeInvoices.studentId, active.id)))
         .orderBy(sql`${feePayments.createdAt} desc`),
     ]);
-    const owing = inv ? Math.max(0, inv.totalPesewas - inv.paidPesewas) : 0;
+    const billed = inv ? (await billsOf(school.id, active.id)).find((b) => b.id === inv.id) : undefined;
+    const owing = billed?.owesPesewas ?? 0;
     const paidShare = inv && inv.totalPesewas > 0 ? Math.min(100, Math.round((inv.paidPesewas / inv.totalPesewas) * 100)) : 0;
     const daysLeft = inv?.dueDate ? Math.ceil((Date.parse(inv.dueDate) - Date.parse(today)) / 86400000) : null;
     const statement: (typeof ledger[number] & { balance: number })[] = [];
@@ -73,13 +79,13 @@ export default async function Fees({ params, searchParams }: {
 
     return (
       <div className="max-w-3xl">
-        {term.viewingPast && <TermBanner term={term} />}
-      <PageHeader title="Fees" sub="Your children's bills, receipts and history — one place, per child" />
+      <PageHeader title="Fees" sub="Bills, receipts and the whole account, for each child"
+        action={<TermPicker terms={await pickerTerms(school.id, term.id)} active={term.id} />} />
         <div className="chip-row mb-4 flex flex-wrap gap-2">
           {kids.map((k) => {
             const isActive = k.id === active.id;
             return (
-              <Link key={k.id} href={`/fees?child=${k.id}`} aria-current={isActive ? "true" : undefined}
+              <Link key={k.id} href={`/fees?child=${k.id}${sp.t ? `&t=${sp.t}` : ""}`} aria-current={isActive ? "true" : undefined}
                 className={`flex min-h-11 items-center gap-2 rounded-full py-1 pl-1 pr-3.5 text-[14px] font-medium transition-colors ${isActive
                   ? "bg-brand-container text-on-brand-container shadow-[var(--shadow-sm)] ring-2 ring-primary/35 ring-offset-2 ring-offset-background"
                   : "border border-border hover:bg-muted"}`}>
@@ -104,7 +110,7 @@ export default async function Fees({ params, searchParams }: {
           {inv ? (
             <>
               <p className={`relative text-[30px] font-bold tracking-tight ${owing ? "text-white" : "text-[#3fbd8a]"}`} data-nums="">
-                {owing ? ghs(owing) : "Cleared ✓"}
+                {owing ? ghs(owing) : billed?.movedTo ? `Moved to ${billed.movedTo}` : "Cleared ✓"}
                 {owing > 0 && <span className="ml-2 text-[14px] font-medium text-ink-text">to pay</span>}
               </p>
               {inv.dueDate && owing > 0 && (
@@ -210,7 +216,7 @@ export default async function Fees({ params, searchParams }: {
   // ═══ admin: the fees desk — "Who is paying?" first, the books below ═══
   const canGenerate = await canFeeAction(school.id, user.id, user.role, "generate");
   const canCatalog = await canFeeAction(school.id, user.id, user.role, "catalog");
-  const [totals, invRows, roster, cls, todayPays, preview] = await Promise.all([
+  const [totals, invRows, roster0, cls, todayPays, preview, leavers] = await Promise.all([
     db.select({
       billed: sql<number>`coalesce(sum(total_pesewas),0)`,
       paid: sql<number>`coalesce(sum(paid_pesewas),0)`,
@@ -222,8 +228,10 @@ export default async function Fees({ params, searchParams }: {
       status: feeInvoices.status, dueDate: feeInvoices.dueDate, studentId: feeInvoices.studentId,
     }).from(feeInvoices)
       .where(and(eq(feeInvoices.schoolId, school.id), eq(feeInvoices.termId, term.id))),
-    db.select({ id: students.id, firstName: students.firstName, lastName: students.lastName, classId: students.classId })
-      .from(students).where(and(eq(students.schoolId, school.id), eq(students.status, "active"))),
+    // everyone at the school, and whoever was billed that term and has since left
+    db.select({ id: students.id, firstName: students.firstName, lastName: students.lastName, classId: students.classId, status: students.status })
+      .from(students).leftJoin(feeInvoices, and(eq(feeInvoices.studentId, students.id), eq(feeInvoices.termId, term.id)))
+      .where(and(eq(students.schoolId, school.id), or(eq(students.status, "active"), isNotNull(feeInvoices.id)))),
     db.select({ id: classes.id, name: classes.name, sortOrder: levels.sortOrder })
       .from(classes).innerJoin(levels, eq(classes.levelId, levels.id))
       .where(eq(classes.schoolId, school.id)),
@@ -234,8 +242,12 @@ export default async function Fees({ params, searchParams }: {
       eq(feePayments.schoolId, school.id),
       gte(feePayments.createdAt, new Date(today + "T00:00:00")))),
     // what "Create bills" would do — the confirm box shows these numbers
-    canGenerate ? generateInvoicesForTerm(school, term.id, user.id, { dryRun: true }) : null,
+    canGenerate && !term.viewingPast ? generateInvoicesForTerm(school, term.id, user.id, { dryRun: true }) : null,
+    leaversOwing(school.id),
   ]);
+  // the class each child sat in that term, not the one they have moved to since
+  const at = term.viewingPast ? await classesDuring(school.id, roster0.map((r) => r.id), term) : null;
+  const roster = at ? roster0.filter((r) => at.has(r.id)).map((r) => ({ ...r, classId: at.get(r.id)! })) : roster0;
   const t = totals[0];
   const nBills = Number(t.n);
   const invByStudent = new Map(invRows.map((i) => [i.studentId, i]));
@@ -243,12 +255,10 @@ export default async function Fees({ params, searchParams }: {
   const overdue = invRows.filter((i) => i.status !== "paid" && i.dueDate && i.dueDate < today);
   const clsOrdered = [...cls].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
     .filter((c) => roster.some((r) => r.classId === c.id));
-  const activeCls = clsOrdered.find((c) => c.id === sp.c) ?? clsOrdered[0];
-  const classRoster = roster.filter((r) => r.classId === activeCls?.id)
-    .sort((a, b) => a.lastName.localeCompare(b.lastName));
-  const shown = sp.f === "due"
-    ? classRoster.filter((r) => { const i = invByStudent.get(r.id); return i && i.status !== "paid"; })
-    : classRoster;
+  const PER = 40, page = Math.max(1, Number(sp.page) || 1);
+  const book = roster.filter((r) => !sp.c || r.classId === sp.c).map((r) => { const i = invByStudent.get(r.id); return { r, i, owes: i ? Math.max(0, i.total - i.paid) : 0 }; })
+    .filter((x) => sp.f === "all" || x.owes > 0)
+    .sort((a, b) => b.owes - a.owes || a.r.lastName.localeCompare(b.r.lastName));
   const live = todayPays.filter((p) => !p.voidedAt);
   const todayTotal = live.reduce((a, p) => a + p.amountPesewas, 0);
   // today's money: per cashier per method
@@ -273,7 +283,9 @@ export default async function Fees({ params, searchParams }: {
         .sort((a, b) => a.lastName.localeCompare(b.lastName)).slice(0, 25)
     : [];
 
-  const tab = ["today", "ledger", "reminders"].includes(sp.tab ?? "") ? sp.tab! : "today";
+  const goneHits = q ? leavers.filter((l) => `${l.firstName} ${l.lastName} ${l.lastName} ${l.firstName}`.toLowerCase().includes(q)).slice(0, 10) : [];
+  const keep = term.viewingPast ? `&t=${term.id}` : "";
+  const tab = ["today", "ledger", "reminders", "left"].includes(sp.tab ?? "") ? sp.tab! : "today";
   const studentById = new Map(roster.map((r) => [r.id, r]));
   const overdueRows = overdue
     .map((i) => ({ i, s: studentById.get(i.studentId) }))
@@ -310,10 +322,12 @@ export default async function Fees({ params, searchParams }: {
   return (
     <div className="max-w-4xl">
       <PageHeader title="Fees"
-        sub={`${term.year?.name} · ${term.name} · ${nBills} bill${nBills === 1 ? "" : "s"}`}
-        action={canCatalog ? { href: "/fees/setup", label: "Fee amounts & settings" } : undefined} />
+        sub={`${nBills} bill${nBills === 1 ? "" : "s"} in ${term.name}`}
+        action={<span className="flex flex-wrap gap-2 max-sm:w-full"><TermPicker terms={await pickerTerms(school.id, term.id)} active={term.id} drop={["page", "c"]} />
+          {canCatalog && !term.viewingPast && <Link href="/fees/setup" className={btnGhostCls + " h-10"}>Fee amounts</Link>}</span>} />
+      {term.viewingPast && <TermBanner term={term} />}
 
-      {nBills === 0 && (
+      {nBills === 0 && !term.viewingPast && (
         <Card className="mb-5">
           <h2 className="text-[17px] font-semibold">{term.name} bills are not created yet.</h2>
           <p className="mt-1 text-[14px] text-muted-foreground">
@@ -327,7 +341,7 @@ export default async function Fees({ params, searchParams }: {
       )}
 
       {/* ── who is paying? ── */}
-      <Card className="mb-5">
+      {!term.viewingPast && <Card className="mb-5">
         <form method="get" action="/fees">
           <label htmlFor="who" className="block text-[19px] font-bold">Who is paying?</label>
           <p className="mb-2 text-[14px] text-muted-foreground">Type the child&apos;s name.</p>
@@ -366,28 +380,37 @@ export default async function Fees({ params, searchParams }: {
                 </li>
               );
             })}
-            {!hits.length && <li className="py-3 text-[14px] text-muted-foreground">No active child called &ldquo;{sp.q}&rdquo;. Check the spelling, or search by surname.</li>}
+            {goneHits.map((l) => (
+              <li key={l.id}>
+                <Link href={l.invoiceId ? `/fees/invoice/${l.invoiceId}` : `/students/${l.id}?tab=fees`} className="flex min-h-14 items-center gap-3 py-2 hover:bg-muted/50">
+                  <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{l.firstName} {l.lastName}</span><span className="text-[13px] text-muted-foreground">Left the school {l.exitDate?.slice(0, 4)}</span></span>
+                  <span className="text-right" data-nums=""><span className="block text-[16px] font-bold text-danger">owes {ghs(l.owes)}</span><span className="text-[13px] text-primary">Record payment →</span></span>
+                </Link>
+              </li>
+            ))}
+            {!hits.length && !goneHits.length && <li className="py-3 text-[14px] text-muted-foreground">No child called &ldquo;{sp.q}&rdquo;. Check the spelling, or search by surname.</li>}
           </ul>
         )}
-      </Card>
+      </Card>}
 
       <Tabs active={tab} tabs={[
-        { key: "today", label: "Today's money", href: "/fees" },
-        { key: "ledger", label: "Who owes what", href: "/fees?tab=ledger" },
-        { key: "reminders", label: overdue.length ? `Owing past the due date · ${overdue.length}` : "Owing past the due date", href: "/fees?tab=reminders" },
+        { key: "today", label: term.viewingPast ? "The term" : "Today", href: `/fees?tab=today${keep}` },
+        { key: "ledger", label: "Owing", href: `/fees?tab=ledger${keep}` },
+        ...(term.viewingPast ? [] : [{ key: "reminders", label: overdue.length ? `Late · ${overdue.length}` : "Late", href: "/fees?tab=reminders" }]),
+        ...(leavers.length && !term.viewingPast ? [{ key: "left", label: `Left · ${leavers.length}`, href: "/fees?tab=left" }] : []),
       ]} />
 
       {tab === "today" && <>
       <StatStrip className="mb-5">
-        <Stat label="Collected this term" value={ghs(Number(t.paid))} tone="success" />
-        <Stat label="Still owed" value={ghs(Number(t.billed) - Number(t.paid))}
+        <Stat label="Collected this term" value={cedis(Number(t.paid))} tone="success" />
+        <Stat label="Still owed" value={cedis(Number(t.billed) - Number(t.paid))}
           tone={Number(t.billed) > Number(t.paid) ? "danger" : "success"} />
         <Stat label="Past the due date" value={String(overdue.length)}
           tone={overdue.length ? "danger" : "success"} />
-        <Stat label="Collected today" value={ghs(todayTotal)} />
+        {!term.viewingPast && <Stat label="Collected today" value={cedis(todayTotal)} />}
       </StatStrip>
 
-      {overdue.length > 0 && (
+      {overdue.length > 0 && !term.viewingPast && (
         <p className="mb-5 rounded-lg border border-warning/60 bg-warning-soft px-4 py-2.5 text-[14px]">
           <b>{overdue.length}</b> {overdue.length === 1 ? "child is" : "children are"} past the due date —{" "}
           <Link href="/fees?tab=reminders" className="inline-flex min-h-11 items-center font-semibold text-warning underline-offset-2 hover:underline">
@@ -396,7 +419,7 @@ export default async function Fees({ params, searchParams }: {
         </p>
       )}
 
-      <Card>
+      {!term.viewingPast && <Card>
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold">Today&apos;s money</h2>
           <span className="text-[12.5px] text-muted-foreground" data-nums="">{live.length} receipt{live.length === 1 ? "" : "s"} · {ghs(todayTotal)}</span>
@@ -421,7 +444,7 @@ export default async function Fees({ params, searchParams }: {
             </tbody>
           </table></div>
         ) : <p className="mt-2 text-sm text-muted-foreground">No payments recorded today yet.</p>}
-      </Card>
+      </Card>}
 
       {nBills > 0 && generateBox && (
         <div className="mt-5">
@@ -434,63 +457,39 @@ export default async function Fees({ params, searchParams }: {
       </>}
 
       {tab === "ledger" && <>
-      <div className="chip-row mb-3 flex flex-wrap items-center gap-1.5">
-        {clsOrdered.map((c) => (
-          <Link key={c.id} href={`/fees?tab=ledger&c=${c.id}${sp.f ? `&f=${sp.f}` : ""}`}
-            className={`inline-flex min-h-11 items-center rounded-full px-3.5 text-[13.5px] font-medium ${c.id === activeCls?.id
-              ? "bg-brand-container text-on-brand-container" : "border border-border hover:bg-muted"}`}>
-            {c.name}
-          </Link>
-        ))}
-        <Link href={`/fees?tab=ledger&c=${activeCls?.id ?? ""}${sp.f ? "" : "&f=due"}`}
-          className={`ml-auto inline-flex min-h-11 items-center rounded-full px-3.5 text-[13.5px] font-medium ${sp.f
-            ? "bg-warning text-white" : "border border-border hover:bg-muted"}`}>
-          {sp.f ? "Showing only who owes" : "Only who owes"}
-        </Link>
-      </div>
-
-      <Card>
-        <div className="overflow-x-auto"><table className="min-w-[600px] w-full text-sm" data-nums="">
-          <thead><tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-            <th className="py-1.5">Child</th><th className="text-right">Billed</th>
-            <th className="text-right">Paid</th><th className="text-right">Owes</th>
-            <th className="pl-3">Status</th><th></th></tr></thead>
-          <tbody>
-            {shown.map((r) => {
-              const i = invByStudent.get(r.id);
-              const bal = i ? i.total - i.paid : 0;
-              const late = i && i.status !== "paid" && i.dueDate && i.dueDate < today;
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Filters current={{ c: sp.c, f: sp.f }} filters={[
+            { name: "c", allLabel: "Every class", options: clsOrdered.map((c) => ({ value: c.id, label: c.name })) },
+            { name: "f", allLabel: "Only who owes", options: [{ value: "all", label: "Everyone" }] },
+          ]} />
+          <span className="text-[14px] text-muted-foreground" data-nums="">{book.length} {book.length === 1 ? "child" : "children"}{sp.f !== "all" ? `, ${ghs(book.reduce((a, x) => a + x.owes, 0))} owed` : ""}</span>
+        </div>
+        {book.length ? (
+          <RowList>
+            {book.slice((page - 1) * PER, page * PER).map(({ r, i, owes }) => {
+              const late = i && owes > 0 && i.dueDate && i.dueDate < today;
               return (
-                <tr key={r.id} className="border-t border-border">
-                  <td className="py-2 font-medium">{r.lastName}, {r.firstName}</td>
-                  <td className="text-right">{i ? (i.total / 100).toFixed(2) : "—"}</td>
-                  <td className="text-right text-success">{i ? (i.paid / 100).toFixed(2) : ""}</td>
-                  <td className={`text-right font-semibold ${bal > 0 ? "text-danger" : ""}`}>{i ? (bal / 100).toFixed(2) : ""}</td>
-                  <td className="pl-3">
-                    {i
-                      ? late ? <Badge tone="danger">past due</Badge>
-                        : i.status === "paid" ? <Badge tone="success">paid ✓</Badge>
-                          : i.status === "part_paid" ? <Badge tone="warning">part-paid</Badge>
-                            : <Badge tone="default">unpaid</Badge>
-                      : <span className="text-[12px] text-muted-foreground">no bill</span>}
-                  </td>
-                  <td className="py-1 text-right">
-                    {i && (
-                      <span className="inline-flex gap-1.5">
-                        <Link href={`/fees/invoice/${i.id}`} className={bigGhost}>{bal > 0 ? "Record payment" : "Open bill"}</Link>
-                        <a href={`/api/fees/pdf/invoice/${i.id}`} target="_blank" className={bigGhost}>PDF</a>
-                      </span>
-                    )}
-                  </td>
-                </tr>
+                <Row key={r.id} href={i ? `/fees/invoice/${i.id}` : undefined} title={`${r.lastName}, ${r.firstName}`}
+                  sub={<span data-nums="">{classNameById.get(r.classId ?? "") ?? "No class"}{!i ? " · no bill" : i.paid === 0 ? " · nothing paid" : owes > 0 ? ` · ${cedis(i.paid)} of ${cedis(i.total)} paid` : ` · ${ghs(i.total)}`}</span>}
+                  trailing={!i ? undefined : owes > 0
+                    ? <span><b className="block text-[15px] text-danger" data-nums="">{ghs(owes)}</b>{late && <span className="text-[12px] text-danger">past due</span>}</span>
+                    : <Badge tone="success">paid</Badge>} />
               );
             })}
-            {!shown.length && (
-              <tr><td colSpan={6} className="py-3 text-muted-foreground">Nothing here — try another class or filter.</td></tr>
-            )}
-          </tbody>
-        </table></div>
-      </Card>
+          </RowList>
+        ) : <Empty state="paid" title="Nobody owes anything" hint={`Every bill in ${sp.c ? classNameById.get(sp.c) : term.name} is paid.`} />}
+        <Pagination page={page} count={book.length} perPage={PER} />
+      </>}
+
+      {tab === "left" && <>
+        <p className="mb-3 text-[14.5px] text-muted-foreground">Children who have left the school with something still to pay. Payments are taken on their last bill.</p>
+        <RowList>
+          {leavers.slice((page - 1) * PER, page * PER).map((l) => (
+            <Row key={l.id} href={l.invoiceId ? `/fees/invoice/${l.invoiceId}` : `/students/${l.id}?tab=fees`} title={`${l.lastName}, ${l.firstName}`}
+              sub={l.exitDate ? `Left ${l.exitDate}` : "Left"} trailing={<b className="text-[15px] text-danger" data-nums="">{ghs(l.owes)}</b>} />
+          ))}
+        </RowList>
+        <Pagination page={page} count={leavers.length} perPage={PER} />
       </>}
 
       {tab === "reminders" && (overdueRows.length ? <>
@@ -514,7 +513,7 @@ export default async function Fees({ params, searchParams }: {
         <Card>
           <h2 className="font-semibold">Past due, oldest first</h2>
           <div className="mt-2 divide-y divide-border">
-            {overdueRows.map(({ i, s }) => (
+            {overdueRows.slice((page - 1) * PER, page * PER).map(({ i, s }) => (
               <div key={i.id} className="flex flex-wrap items-center gap-3 py-2">
                 <span className="min-w-0 flex-1">
                   <span className="block text-[15px] font-semibold">{s!.lastName}, {s!.firstName}</span>
@@ -528,6 +527,7 @@ export default async function Fees({ params, searchParams }: {
             ))}
           </div>
         </Card>
+        <Pagination page={page} count={overdueRows.length} perPage={PER} />
       </> : (
         <Empty state="paid" title="Nobody is past the due date"
           hint="When a bill passes its due date the child appears here, one tap from an SMS to the parent. Due dates come from Fee amounts & settings." />

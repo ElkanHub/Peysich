@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { classes, levels, students, skillDomains, skillRatings } from "@/db/schema";
 import { requireModule, getCurrentTerm, getTeacherScope } from "@/core/school-context";
 import { ensureSkillDomains } from "../../../actions-grading";
-import { PageHeader } from "@/ui/kit";
+import { Empty, PageHeader } from "@/ui/kit";
 import { SkillsGrid } from "./grid";
 
 /** Preschool skills-based assessment (doc 05: a mode of assessment, not a module). */
@@ -46,10 +46,11 @@ export default async function SkillsPage({ params }: {
     <div>
       <PageHeader title={`${cls.name} · Skills assessment`}
         sub={`${term.name} · tap a child's box to choose ${scale.join(" · ")} · every tap saves itself${term.scoresLocked ? " · term closed" : ""}`} />
+      {roster.length === 0 ? <Empty title="No children in this class yet" hint="They appear here once they are placed in it." /> :
       <SkillsGrid slug={slug} classId={classId} scale={scale} closed={term.scoresLocked}
         domains={domains.map((d) => ({ id: d.id, name: d.name }))}
         roster={roster}
-        initial={Object.fromEntries(existing.map((r) => [`${r.studentId}:${r.domainId}`, r.rating]))} />
+        initial={Object.fromEntries(existing.map((r) => [`${r.studentId}:${r.domainId}`, r.rating]))} />}
     </div>
   );
 }

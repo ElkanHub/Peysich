@@ -1,3 +1,5 @@
+import { Panel } from "@/ui/panel";
+import { OverYears } from "./over-years";
 import Link from "next/link";
 import { requireModule, getCurrentTerm } from "@/core/school-context";
 import { getSnapshot } from "@/modules/analytics/compute";
@@ -11,6 +13,7 @@ const TABS = [
   { key: "", label: "Overview" }, { key: "money", label: "Money" },
   { key: "learning", label: "Learning" }, { key: "attendance", label: "Attendance" },
   { key: "people", label: "People" }, { key: "operations", label: "Operations" },
+  { key: "years", label: "Over the years" },
 ];
 /** Short GHS for chart labels: 4,430,000 pesewas → "44.3k". */
 const k = (p: number) => {
@@ -71,6 +74,8 @@ export default async function Analytics({ params, searchParams }: {
       </div>
 
       {!term && <Empty title="No current term" hint="Analytics needs an academic year with a running term." />}
+
+      {tab === "years" && <Panel what="the years" rows={8}><OverYears schoolId={school.id} /></Panel>}
 
       {/* ═══ OVERVIEW ═══ */}
       {term && tab === "" && (

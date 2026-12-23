@@ -403,6 +403,23 @@ Steps 1 to 7 are in, with these deliberate shortcuts, each marked `ponytail:` in
 - Migration: of the terms that had already run, the latest stays live for the admin to
   close; earlier ones are closed as they ended, so Archives is full from day one.
 
+### Added December 2026: records over many years
+
+- **Who was in a class** in any term comes from `enrollments` through `src/core/placement.ts`, never from
+  `students.class_id`, which only says where a child sits today. Moving a child keeps both in step (`moveClass`).
+- **What a family owes** is the ledger balance. A debt left on an old bill is carried onto the next one, so adding
+  bills together counts it twice. A payment made against the old bill goes to the bill that now holds the debt
+  (`payableBill`). Past pupils who owe are under Fees → Left.
+- **Closing the year** is guarded by `yearEndOf` (`src/core/year-end.ts`): every term closed, once only, in one
+  transaction. The next year's Term 1 does not open until it is done.
+- **Moving between terms** is one control everywhere, `TermPicker`; the term lives in the address as `?t=`.
+- **Attendance** is read in steps: every class by week, one class by week, one child by month. The full term grid is
+  its own tab, for printing.
+- **Screens that gather from many places** wrap each part in `Panel` (`src/ui/panel.tsx`): it loads by itself, keeps
+  its space while loading, and if it fails only that part says so, with Try again.
+- **Archives** are searched and paged in the database, 40 rows at a time.
+- The live-update trigger counts one change per statement, not per row, so year end and imports stay quick.
+
 ## 8. What done looks like
 
 - The demo school opens on an open term the day it is seeded, with earlier terms in Archives.

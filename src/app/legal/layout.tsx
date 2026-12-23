@@ -17,7 +17,7 @@ const DOCS = [
 export default function LegalLayout({ children }: { children: React.ReactNode }) {
   return (
     <SiteShell current="legal">
-      <div className="lp-wrap grid gap-5 px-3 pb-20 pt-4 sm:px-4 sm:pt-5 md:grid-cols-[240px_1fr]">
+      <div className="lp-wrap grid gap-5 px-3 pb-20 pt-4 sm:px-4 sm:pt-5 md:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="rounded-[28px] bg-card p-6 shadow-[var(--shadow-sm)] md:sticky md:top-24 md:self-start">
           <p className="lp-eyebrow">The documents</p>
           <ul className="mt-3 space-y-1">

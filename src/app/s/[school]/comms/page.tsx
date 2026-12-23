@@ -1,4 +1,5 @@
-import { eq, desc, sql, and, inArray } from "drizzle-orm";
+import { schoolNow } from "@/core/clock";
+import { eq, desc, sql, and, inArray, lte } from "drizzle-orm";
 import { Megaphone, CalendarDays, MessageSquareText, Mail, CheckCircle2 } from "lucide-react";
 import { db } from "@/db";
 import { announcements, announcementAcks, events, classes, outbox, guardians, messages } from "@/db/schema";
@@ -25,7 +26,8 @@ export default async function Comms({ params, searchParams }: {
   const [anns, evts, cls, blasts, myAcks] = await Promise.all([
     db.select().from(announcements).where(eq(announcements.schoolId, school.id))
       .orderBy(desc(announcements.createdAt)).limit(15),
-    db.select().from(events).where(eq(events.schoolId, school.id))
+    // events that have happened, newest first; the ones ahead are on the calendar and Home
+    db.select().from(events).where(and(eq(events.schoolId, school.id), lte(events.startsAt, new Date(+schoolNow(school) + 14 * 86400000))))
       .orderBy(desc(events.startsAt)).limit(10),
     db.select().from(classes).where(eq(classes.schoolId, school.id)),
     ["admin", "platform_admin"].includes(user.role)
@@ -112,7 +114,7 @@ export default async function Comms({ params, searchParams }: {
                         </span>
                       </p>
                       <p className="mt-0.5 text-sm text-muted-foreground">{a.body}</p>
-                      <p className="mt-1 flex items-center gap-2 text-[12px] text-faint" data-nums="">
+                      <div className="mt-1 flex items-center gap-2 text-[12px] text-faint" data-nums="">
                         {a.createdAt.toISOString().slice(0, 10)}
                         {acked.has(a.id) ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11.5px] font-medium text-success">
@@ -126,7 +128,7 @@ export default async function Comms({ params, searchParams }: {
                             </SubmitButton>
                           </form>
                         )}
-                      </p>
+                      </div>
                     </div>
                   </div>
                 </div>

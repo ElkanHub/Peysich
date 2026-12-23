@@ -1,16 +1,18 @@
+import { BillList } from "../../students/[id]/account";
+import { billsOf, studentBalance } from "@/modules/fees/engine";
 import Link from "next/link";
 import { and, eq, desc } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import {
-  students, classes, reportCards, terms, feeInvoices, feePayments,
+  students, classes, reportCards, terms, academicYears,
   attendanceRecords, subjects, componentScores, assessmentComponents,
   scorePublications, scoreSheets,
 } from "@/db/schema";
 import { requireSchool, getCurrentTerm } from "@/core/school-context";
 import { assertParentOf } from "@/core/portal";
 import { ghs } from "@/modules/fees/config";
-import { Card, DataTable, PageHeader, Tr, Td, btnCls, btnGhostCls } from "@/ui/kit";
+import { Card, PageHeader, btnCls, btnGhostCls } from "@/ui/kit";
 
 /** Parent child-detail: results, attendance, fees + receipts, reports (doc 10). */
 export default async function ChildDetail({ params }: {
@@ -47,23 +49,14 @@ export default async function ChildDetail({ params }: {
           .where(and(eq(componentScores.studentId, id), eq(componentScores.termId, term.id)))
           .orderBy(desc(componentScores.updatedAt)).limit(12)
       : [],
-    db.select({
-      id: feeInvoices.id, termId: feeInvoices.termId, termName: terms.name,
-      totalPesewas: feeInvoices.totalPesewas, paidPesewas: feeInvoices.paidPesewas,
-    }).from(feeInvoices).leftJoin(terms, eq(feeInvoices.termId, terms.id))
-      .where(and(eq(feeInvoices.studentId, id), eq(feeInvoices.schoolId, school.id)))
-      .orderBy(desc(feeInvoices.createdAt)),
-    db.select({ termId: reportCards.termId, name: terms.name })
-      .from(reportCards).innerJoin(terms, eq(reportCards.termId, terms.id))
-      .where(and(eq(reportCards.studentId, id), eq(reportCards.published, true))),
+    billsOf(school.id, id),
+    db.select({ termId: reportCards.termId, name: terms.name, year: academicYears.name })
+      .from(reportCards).innerJoin(terms, eq(reportCards.termId, terms.id)).innerJoin(academicYears, eq(academicYears.id, terms.yearId))
+      .where(and(eq(reportCards.studentId, id), eq(reportCards.published, true))).orderBy(desc(terms.startsAt)),
   ]);
-  const payments = invoices.length
-    ? await db.select().from(feePayments)
-        .where(eq(feePayments.invoiceId, invoices[0].id)).orderBy(desc(feePayments.createdAt))
-    : [];
   const present = att.filter((a) => a.status !== "absent").length;
   const current = term ? invoices.find((i) => i.termId === term.id) : undefined;
-  const owing = current ? Math.max(0, current.totalPesewas - current.paidPesewas) : 0;
+  const owing = Math.max(0, await studentBalance(school.id, id)); // every year's account, not one term's bill
   const sheetRows = term && s.classId
     ? await db.select().from(scoreSheets).where(and(
         eq(scoreSheets.termId, term.id), eq(scoreSheets.classId, s.classId)))
@@ -85,12 +78,19 @@ export default async function ChildDetail({ params }: {
           <p className="text-sm text-muted-foreground">Report cards</p>
           <div className="mt-1 space-y-1 text-sm">
             {reports.length === 0 && <p className="text-muted-foreground">None published yet</p>}
-            {reports.map((r) => (
+            {reports.slice(0, 3).map((r) => (
               <Link key={r.termId} href={`/students/${id}/report/${r.termId}`}
                 className="block text-primary underline-offset-2 hover:underline">
-                {r.name} report →
+                {r.name} <span className="text-muted-foreground">{r.year}</span> →
               </Link>
             ))}
+            {reports.length > 3 && (
+              <details><summary className="min-h-9 cursor-pointer pt-1 text-[14px] text-muted-foreground">{reports.length - 3} earlier</summary>
+                {reports.slice(3).map((r) => (
+                  <Link key={r.termId} href={`/students/${id}/report/${r.termId}`} className="block py-1 text-primary">{r.name} <span className="text-muted-foreground">{r.year}</span> →</Link>
+                ))}
+              </details>
+            )}
           </div>
         </Card>
       </div>
@@ -125,10 +125,10 @@ export default async function ChildDetail({ params }: {
 
       <Card>
         <h2 className="font-semibold">Fees</h2>
-        {current && (
+        {(current || owing > 0) && (
           <p className={`mt-1 text-[24px] font-bold ${owing ? "text-danger" : "text-success"}`} data-nums="">
             {owing ? `${ghs(owing)} to pay` : "Cleared ✓"}
-            <span className="ml-2 text-[13px] font-medium text-muted-foreground">{term?.name}</span>
+            <span className="ml-2 text-[13px] font-medium text-muted-foreground">{owing ? "all terms" : term?.name}</span>
           </p>
         )}
         {/* parents pay the school directly (MoMo to the school's number, or cash at
@@ -139,32 +139,8 @@ export default async function ChildDetail({ params }: {
             {owing > 0 ? "How to pay" : "Bills and receipts"}
           </Link>
         </div>
-        <div className="mt-4">
-        <DataTable head={["Term", "Total", "Paid", "Balance", ""]}>
-          {invoices.map((i) => {
-            const bal = i.totalPesewas - i.paidPesewas;
-            return (
-              <Tr key={i.id}>
-                <Td>{i.termName ?? "—"}</Td>
-                <Td>{ghs(i.totalPesewas)}</Td>
-                <Td className="text-success">{ghs(i.paidPesewas)}</Td>
-                <Td className={bal > 0 ? "text-danger" : "text-success"}>{ghs(bal)}</Td>
-                <Td><Link href={`/fees?child=${id}`} className="inline-flex h-11 items-center text-[14px] font-medium text-primary">
-                  {bal > 0 ? "How to pay →" : "Details →"}</Link></Td>
-              </Tr>
-            );
-          })}
-        </DataTable>
-        </div>
-        {payments.length > 0 && (
-          <div className="mt-3 text-xs text-muted-foreground">
-            <p className="font-medium text-foreground">Receipts</p>
-            {payments.map((p) => (
-              <p key={p.id}>{p.createdAt.toISOString().slice(0, 10)} · {ghs(p.amountPesewas)} · {p.method} · ref {p.reference.slice(0, 18)}</p>
-            ))}
-          </div>
-        )}
       </Card>
+      <BillList bills={invoices} href={(b) => `/fees?child=${id}&t=${b.termId}`} />
     </div>
   );
 }

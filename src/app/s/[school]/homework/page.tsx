@@ -1,8 +1,12 @@
+import { classDuring, classesDuring, rosterOf } from "@/core/placement";
+import { getViewingTerm, pickerTerms } from "@/core/terms";
+import { Filters, Pagination } from "@/ui/list-controls";
+import { TermPicker } from "@/ui/term-picker";
 import { schoolToday } from "@/core/clock";
-import { eq, and, desc, sql, inArray, gte } from "drizzle-orm";
+import { eq, and, desc, sql, inArray, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
-import { assignments, classes, levels, subjects, submissions, students } from "@/db/schema";
-import { requireModule, getCurrentTerm, getTeacherScope } from "@/core/school-context";
+import { assignments, classes, enrollments, levels, subjects, submissions } from "@/db/schema";
+import { requireModule, getTeacherScope } from "@/core/school-context";
 import { getParentChildren, getStudentSelf } from "@/core/portal";
 import { getStructure } from "@/core/academics";
 import { getHomeworkConfig } from "@/modules/homework/config";
@@ -10,30 +14,40 @@ import { mondayOf } from "@/core/calendar";
 import Link from "next/link";
 import { createHomework, saveHomeworkConfig } from "./actions";
 import { SetHomeworkForm } from "./set-form";
-import { Card, DataTable, Field, PageHeader, Empty, Stat, StatStrip, Row, RowList, Tr, Td, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Card, DataTable, PageHeader, Empty, Stat, StatStrip, Row, RowList, Tr, Td, btnCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
+
+const dayWord = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 export default async function Homework({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ subject?: string; child?: string; from?: string; to?: string; c?: string }>;
+  searchParams: Promise<{ subject?: string; child?: string; c?: string; t?: string; page?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
   const { school, user } = await requireModule(slug, "homework");
   const cfg = getHomeworkConfig(school.settings);
   const today = schoolToday(school);
+  // homework belongs to a term: the class a child has moved into keeps none of
+  // what was set for last year's children in it
+  const term = await getViewingTerm(school.id, sp.t);
+  if (!term) return <Empty state="welcome" title="No academic year yet" hint="Homework is kept by term. Set the term dates under School settings first." />;
+  const inTerm = and(gte(assignments.dueDate, term.startsAt), lte(assignments.dueDate, term.endsAt));
+  const picker = <TermPicker terms={await pickerTerms(school.id, term.id)} active={term.id} drop={["page"]} />;
+  const keep = sp.t ? `&t=${sp.t}` : "";
 
   // ── student: MY class only, filterable by subject ──
   if (user.role === "student") {
     const me = await getStudentSelf(school.id, user.id);
-    if (!me?.classId) return <Empty title="No class yet" hint="Please contact the school office." />;
+    const myClass = me ? await classDuring(school.id, me.id, term) : null;
+    if (!me || !myClass) return <Empty title="No class yet" hint="Please contact the school office." />;
     const rows = await db.select({
       id: assignments.id, title: assignments.title, dueDate: assignments.dueDate,
       subject: subjects.name, subjectId: assignments.subjectId,
     }).from(assignments)
       .leftJoin(subjects, eq(assignments.subjectId, subjects.id))
-      .where(and(eq(assignments.schoolId, school.id), eq(assignments.classId, me.classId)))
-      .orderBy(desc(assignments.dueDate)).limit(40);
+      .where(and(eq(assignments.schoolId, school.id), eq(assignments.classId, myClass), inTerm))
+      .orderBy(desc(assignments.dueDate)).limit(80);
     const subjectsHere = [...new Map(rows.map((r) => [r.subjectId, r.subject ?? ""])).entries()]
       .sort((a, b) => (a[1] ?? "").localeCompare(b[1] ?? ""));
     const shown = sp.subject ? rows.filter((r) => r.subjectId === sp.subject) : rows;
@@ -45,13 +59,13 @@ export default async function Homework({ params, searchParams }: {
     const done = new Set(mine.map((s) => s.assignmentId));
     return (
       <div className="max-w-2xl">
-        <PageHeader title="Homework" sub={`What ${me.firstName}'s class has been set — your own record only`} />
+        <PageHeader title="Homework" sub={`What ${me.firstName}'s class was set`} action={picker} />
         <div className="chip-row mb-4 flex flex-wrap gap-1.5">
-          <Link href="/homework" className={`rounded-full px-3 py-1 text-[13.5px] font-medium ${!sp.subject ? "bg-brand-container text-on-brand-container" : "border border-border hover:bg-muted"}`}>
+          <Link href={`/homework?${keep.slice(1)}`} className={`rounded-full px-3 py-1 text-[13.5px] font-medium ${!sp.subject ? "bg-brand-container text-on-brand-container" : "border border-border hover:bg-muted"}`}>
             All subjects
           </Link>
           {subjectsHere.map(([id, name]) => (
-            <Link key={id} href={`/homework?subject=${id}`}
+            <Link key={id} href={`/homework?subject=${id}${keep}`}
               className={`rounded-full px-3 py-1 text-[13.5px] font-medium ${sp.subject === id ? "bg-brand-container text-on-brand-container" : "border border-border hover:bg-muted"}`}>
               {name}
             </Link>
@@ -68,7 +82,7 @@ export default async function Homework({ params, searchParams }: {
                   </span>
                   <span className={`shrink-0 text-[13.5px] font-medium ${done.has(r.id) ? "text-success"
                     : r.dueDate < today ? "text-danger" : "text-muted-foreground"}`} data-nums="">
-                    {done.has(r.id) ? "Handed in ✓" : r.dueDate < today ? `was due ${r.dueDate}` : `due ${r.dueDate}`}
+                    {done.has(r.id) ? "Handed in ✓" : r.dueDate < today ? `was due ${dayWord(r.dueDate)}` : `due ${dayWord(r.dueDate)}`}
                   </span>
                 </span>
               </Link>
@@ -83,7 +97,8 @@ export default async function Homework({ params, searchParams }: {
   // ── parent: my children's classes only, filter by child + subject ──
   if (user.role === "parent") {
     const kids = await getParentChildren(school.id, user.id);
-    const withClass = kids.filter((k) => k.classId);
+    const at = await classesDuring(school.id, kids.map((k) => k.id), term);
+    const withClass = kids.filter((k) => at.has(k.id)).map((k) => ({ ...k, classId: at.get(k.id)! }));
     const classIds = [...new Set(withClass.map((k) => k.classId))] as string[];
     const rows = classIds.length
       ? await db.select({
@@ -91,8 +106,8 @@ export default async function Homework({ params, searchParams }: {
           classId: assignments.classId, subject: subjects.name, subjectId: assignments.subjectId,
         }).from(assignments)
           .leftJoin(subjects, eq(assignments.subjectId, subjects.id))
-          .where(and(eq(assignments.schoolId, school.id), inArray(assignments.classId, classIds)))
-          .orderBy(desc(assignments.dueDate)).limit(40)
+          .where(and(eq(assignments.schoolId, school.id), inArray(assignments.classId, classIds), inTerm))
+          .orderBy(desc(assignments.dueDate)).limit(200)
       : [];
     const subjectsHere = [...new Map(rows.map((r) => [r.subjectId, r.subject ?? ""])).entries()]
       .sort((a, b) => (a[1] ?? "").localeCompare(b[1] ?? ""));
@@ -103,12 +118,11 @@ export default async function Homework({ params, searchParams }: {
       : [];
     const handedIn = new Set(subs.map((s) => `${s.assignmentId}:${s.studentId}`));
     const q = (child?: string, subject?: string) =>
-      `/homework?${[child && `child=${child}`, subject && `subject=${subject}`].filter(Boolean).join("&")}`;
+      `/homework?${[child && `child=${child}`, subject && `subject=${subject}`, sp.t && `t=${sp.t}`].filter(Boolean).join("&")}`;
 
     return (
       <div className="max-w-2xl">
-        <PageHeader title="Homework"
-          sub="What has been set for your children — their classes only, nothing else" />
+        <PageHeader title="Homework" sub="What has been set for your children" action={picker} />
         <div className="mb-2 flex flex-wrap gap-1.5">
           <Link href={q(undefined, sp.subject)} className={`rounded-full px-3 py-1 text-[13.5px] font-medium ${!sp.child ? "bg-brand-container text-on-brand-container" : "border border-border hover:bg-muted"}`}>
             All children
@@ -135,7 +149,7 @@ export default async function Homework({ params, searchParams }: {
           const kidRows = rows
             .filter((r) => r.classId === k.classId)
             .filter((r) => !sp.subject || r.subjectId === sp.subject)
-            .slice(0, 10);
+            .slice(0, sp.child ? 200 : 10);
           return (
             <Card key={k.id} className="mb-4">
               <h2 className="font-semibold">{k.firstName} {k.lastName}
@@ -145,7 +159,7 @@ export default async function Homework({ params, searchParams }: {
                   <li key={r.id} className="flex items-center justify-between gap-2 py-1.5">
                     <span className="min-w-0">
                       <span className="font-medium">{r.title}</span>
-                      <span className="ml-2 text-[13px] text-muted-foreground">{r.subject} · due {r.dueDate}</span>
+                      <span className="ml-2 text-[13px] text-muted-foreground">{r.subject} · due {dayWord(r.dueDate)}</span>
                     </span>
                     {cfg.recordSubmissions && (
                       handedIn.has(`${r.id}:${k.id}`)
@@ -157,7 +171,7 @@ export default async function Homework({ params, searchParams }: {
                   </li>
                 ))}
                 {kidRows.length === 0 && (
-                  <li className="py-1.5 text-muted-foreground">No homework set recently.</li>
+                  <li className="py-1.5 text-muted-foreground">No homework set in {term.name}.</li>
                 )}
               </ul>
             </Card>
@@ -200,8 +214,8 @@ export default async function Homework({ params, searchParams }: {
       .leftJoin(classes, eq(assignments.classId, classes.id))
       .leftJoin(subjects, eq(assignments.subjectId, subjects.id))
       .where(and(eq(assignments.schoolId, school.id),
-        inArray(assignments.classId, myCls.map((c) => c.id))))
-      .orderBy(desc(assignments.dueDate)).limit(30);
+        inArray(assignments.classId, myCls.map((c) => c.id)), inTerm))
+      .orderBy(desc(assignments.dueDate)).limit(100);
     const counts = rows.length
       ? await db.select({ assignmentId: submissions.assignmentId, n: sql<number>`count(*)` })
           .from(submissions).where(inArray(submissions.assignmentId, rows.map((r) => r.id)))
@@ -212,10 +226,10 @@ export default async function Homework({ params, searchParams }: {
     return (
       <div className="max-w-3xl">
         <PageHeader title="Homework" sub={`Your classes: ${myCls.map((c) => c.name).join(", ")}`}
-          action={<a href="#set" className={btnCls + " md:hidden"}>Set homework</a>} />
+          action={<span className="flex flex-wrap gap-2 max-sm:w-full">{picker}{term.writable && <a href="#set" className={btnCls + " h-10 md:hidden"}>Set homework</a>}</span>} />
         {rows.length === 0 ? (
           <Empty art="empty-homework" title="Nothing set yet"
-            hint="Set homework below and parents hear about it tonight." />
+            hint={term.writable ? "Set homework below and parents hear about it tonight." : `Nothing was set in ${term.name}, ${term.year.name}.`} />
         ) : (<>
           <RowList className="md:hidden">
             {rows.map((r) => (
@@ -234,144 +248,110 @@ export default async function Homework({ params, searchParams }: {
               <Tr key={r.id}>
                 <Td className="font-medium"><Link href={`/homework/${r.id}`} className="text-primary underline-offset-2 hover:underline">{r.title}</Link></Td>
                 <Td>{r.className}</Td><Td>{r.subject}</Td>
-                <Td>{r.dueDate}</Td><Td>{cfg.recordSubmissions ? nOf.get(r.id) ?? 0 : ""}</Td>
+                <Td>{dayWord(r.dueDate)}</Td><Td>{cfg.recordSubmissions ? nOf.get(r.id) ?? 0 : ""}</Td>
               </Tr>
             ))}
           </DataTable>
           </div>
         </>)}
-        <Card className="mt-5 scroll-mt-20" id="set">
+        {term.writable && <Card className="mt-5 scroll-mt-20" id="set">
           <h2 className="font-semibold">Set homework</h2>
           <p className="mt-0.5 text-[13.5px] text-muted-foreground">Due tomorrow, for the class you used last — change either if you need to.</p>
           <SetHomeworkForm action={createHomework.bind(null, slug)}
             classes={myCls.map((c) => ({ id: c.id, name: c.name }))}
             subjects={allSubs.map((s) => ({ id: s.id, name: s.name }))}
             pairs={pairs} defaultClassId={defaultClassId} defaultDue={tomorrow} />
-        </Card>
+        </Card>}
       </div>
     );
   }
 
-  // ── admin: the whole school, grouped by class, with decision KPIs ──
-  const term = await getCurrentTerm(school.id);
-  const weekStart = mondayOf(today);
-  const conds = [eq(assignments.schoolId, school.id)];
-  if (sp.subject) conds.push(eq(assignments.subjectId, sp.subject));
-  if (sp.from && /^\d{4}-\d{2}-\d{2}$/.test(sp.from)) conds.push(gte(assignments.dueDate, sp.from));
-  if (sp.to && /^\d{4}-\d{2}-\d{2}$/.test(sp.to)) conds.push(sql`${assignments.dueDate} <= ${sp.to}`);
-  const [rows, rosters, termCount] = await Promise.all([
-    db.select({
-      id: assignments.id, title: assignments.title, dueDate: assignments.dueDate,
-      classId: assignments.classId, subject: subjects.name, createdAt: assignments.createdAt,
-    }).from(assignments)
-      .leftJoin(subjects, eq(assignments.subjectId, subjects.id))
-      .where(and(...conds)).orderBy(desc(assignments.dueDate)).limit(200),
-    db.select({ classId: students.classId, n: sql<number>`count(*)` }).from(students)
-      .where(and(eq(students.schoolId, school.id), eq(students.status, "active")))
-      .groupBy(students.classId),
-    term
-      ? db.select({ n: sql<number>`count(*)` }).from(assignments)
-          .where(and(eq(assignments.schoolId, school.id),
-            gte(assignments.dueDate, term.startsAt), sql`${assignments.dueDate} <= ${term.endsAt}`))
-      : Promise.resolve([{ n: 0 }]),
+  // ── admin: every class in one list, then one class at a time ──
+  const active = clsOrdered.find((c) => c.id === sp.c);
+  if (active) {
+    const page = Math.max(1, Number(sp.page) || 1), PER = 25;
+    const where = and(eq(assignments.schoolId, school.id), eq(assignments.classId, active.id), inTerm, sp.subject ? eq(assignments.subjectId, sp.subject) : undefined);
+    const [rows, [n], roster] = await Promise.all([
+      db.select({ id: assignments.id, title: assignments.title, dueDate: assignments.dueDate, subject: subjects.name,
+        handed: sql<number>`(select count(*) from submissions s where s.assignment_id = ${assignments.id})` })
+        .from(assignments).leftJoin(subjects, eq(assignments.subjectId, subjects.id)).where(where)
+        .orderBy(desc(assignments.dueDate)).limit(PER).offset((page - 1) * PER),
+      db.select({ n: sql<number>`count(*)` }).from(assignments).where(where),
+      rosterOf(school.id, active.id, term),
+    ]);
+    return (
+      <div className="max-w-3xl">
+        <PageHeader back={{ href: `/homework?${keep.slice(1)}`, label: "Every class" }} title={active.name} sub={`Homework, ${Number(n.n)} set in ${term.name}`} action={picker} />
+        <div className="mb-3"><Filters current={{ subject: sp.subject }} filters={[{ name: "subject", allLabel: "All subjects", options: allSubs.map((s) => ({ value: s.id, label: s.name })) }]} /></div>
+        {rows.length ? (
+          <RowList>
+            {rows.map((r) => (
+              <Row key={r.id} href={`/homework/${r.id}`}
+                lead={<span className="flex h-10 w-10 flex-col items-center justify-center rounded-lg bg-muted text-[11px] leading-tight text-muted-foreground" data-nums="">
+                  <span className="text-[14px] font-semibold text-foreground">{Number(r.dueDate.slice(8, 10))}</span>
+                  {new Date(r.dueDate + "T12:00:00Z").toLocaleDateString("en-GB", { month: "short" })}</span>}
+                title={r.title} sub={r.subject}
+                trailing={cfg.recordSubmissions ? <span className="text-[14px] text-muted-foreground" data-nums="">{Number(r.handed)} of {roster.length}</span> : undefined} />
+            ))}
+          </RowList>
+        ) : <Empty art={sp.subject ? "empty-search" : "empty-homework"} title={sp.subject ? "Nothing in that subject" : "No homework set"} hint={`Nothing was set for ${active.name} in ${term.name}.`} />}
+        <Pagination page={page} count={Number(n.n)} perPage={PER} />
+      </div>
+    );
+  }
+  const live = term.state === "open";
+  const weekStart = mondayOf(today), weekEnd = new Date(Date.parse(weekStart) + 6 * 86400000).toISOString().slice(0, 10);
+  const [perClass, rosters, handed] = await Promise.all([
+    db.select({ classId: assignments.classId, n: sql<number>`count(*)`, week: sql<number>`count(*) filter (where ${assignments.dueDate} between ${weekStart} and ${weekEnd})`,
+      due: sql<number>`count(*) filter (where ${assignments.dueDate} <= ${today})`, last: sql<string>`max(${assignments.dueDate})` })
+      .from(assignments).where(and(eq(assignments.schoolId, school.id), inTerm)).groupBy(assignments.classId),
+    db.select({ classId: enrollments.classId, n: sql<number>`count(*)` }).from(enrollments)
+      .where(and(eq(enrollments.schoolId, school.id), eq(enrollments.yearId, term.yearId))).groupBy(enrollments.classId),
+    db.select({ classId: assignments.classId, n: sql<number>`count(*)` }).from(submissions).innerJoin(assignments, eq(assignments.id, submissions.assignmentId))
+      .where(and(eq(assignments.schoolId, school.id), inTerm, lte(assignments.dueDate, today))).groupBy(assignments.classId),
   ]);
-  const rosterN = new Map(rosters.map((r) => [r.classId, Number(r.n)]));
-  const subCounts = rows.length
-    ? await db.select({ assignmentId: submissions.assignmentId, n: sql<number>`count(*)` })
-        .from(submissions).where(inArray(submissions.assignmentId, rows.map((r) => r.id)))
-        .groupBy(submissions.assignmentId)
-    : [];
-  const nOf = new Map(subCounts.map((c) => [c.assignmentId, Number(c.n)]));
-
-  const thisWeek = rows.filter((r) => r.dueDate >= weekStart);
-  const activeClasses = clsOrdered.filter((c) => (rosterN.get(c.id) ?? 0) > 0);
-  const classesQuietThisWeek = activeClasses.filter((c) => !thisWeek.some((r) => r.classId === c.id));
-  // hand-in rate over homework already due (last 14 days) — how much comes back
-  const recentDue = rows.filter((r) => r.dueDate <= today && r.dueDate >= new Date(new Date(`${today}T12:00:00Z`).getTime() - 14 * 86400000).toISOString().slice(0, 10));
-  const expected = recentDue.reduce((a, r) => a + (rosterN.get(r.classId) ?? 0), 0);
-  const received = recentDue.reduce((a, r) => a + (nOf.get(r.id) ?? 0), 0);
-  const rate = expected ? Math.round((received / expected) * 100) : null;
+  const of = new Map(perClass.map((p) => [p.classId, p])), size = new Map(rosters.map((r) => [r.classId, Number(r.n)])), got = new Map(handed.map((h) => [h.classId, Number(h.n)]));
+  const shown = clsOrdered.filter((c) => size.get(c.id) || of.has(c.id));
+  const quiet = live ? shown.filter((c) => !Number(of.get(c.id)?.week ?? 0)) : [];
+  const rateOf = (id: string) => { const e = Number(of.get(id)?.due ?? 0) * (size.get(id) ?? 0); return e ? Math.min(100, Math.round(((got.get(id) ?? 0) / e) * 100)) : null; };
+  const expected = perClass.reduce((a, p) => a + Number(p.due) * (size.get(p.classId) ?? 0), 0), received = handed.reduce((a, h) => a + Number(h.n), 0);
+  const total = perClass.reduce((a, p) => a + Number(p.n), 0);
 
   return (
-    <div className="max-w-4xl">
-      <PageHeader title="Homework"
-        sub="What every class has been set — teachers assign, you see the whole picture" />
-
-      <StatStrip className="mb-5">
-        <Stat label="Set this term" value={String(Number(termCount[0]?.n ?? 0))} />
-        <Stat label="Due this week" value={String(thisWeek.length)} />
-        <Stat label="Classes with none this week" value={String(classesQuietThisWeek.length)}
-          tone={classesQuietThisWeek.length > 0 ? "danger" : "success"} />
-        <Stat label={cfg.recordSubmissions ? "Hand-in rate (14 days)" : "Hand-ins"}
-          value={cfg.recordSubmissions ? (rate === null ? "—" : `${rate}%`) : "not tracked"}
-          tone={rate !== null && rate < 70 ? "danger" : "default"} />
+    <div className="max-w-3xl">
+      <PageHeader title="Homework" sub="What every class has been set" action={picker} />
+      <StatStrip className="mb-5" cols={live ? 4 : 3}>
+        <Stat label="Set this term" value={String(total)} />
+        {live && <Stat label="Due this week" value={String(perClass.reduce((a, p) => a + Number(p.week), 0))} />}
+        {live && <Stat label="Quiet this week" value={String(quiet.length)} hint="classes with none due" tone={quiet.length ? "warning" : "success"} />}
+        {cfg.recordSubmissions && <Stat label="Handed in" value={expected ? `${Math.min(100, Math.round((received / expected) * 100))}%` : "—"} />}
       </StatStrip>
-      {classesQuietThisWeek.length > 0 && (
-        <p className="mb-5 rounded-md bg-warning-soft px-3 py-2 text-[13.5px]">
-          No homework due this week for: <b>{classesQuietThisWeek.map((c) => c.name).join(", ")}</b> —
-          worth a word with their teachers if that&apos;s unexpected.
-        </p>
+      {total === 0 ? (
+        <Empty art="empty-homework" title="No homework set" hint={live ? "Teachers set homework from their own Homework page; it all shows here." : `Nothing was set in ${term.name}, ${term.year.name}.`} />
+      ) : (
+        <RowList>
+          {shown.map((c) => {
+            const p = of.get(c.id), rate = rateOf(c.id);
+            return (
+              <Row key={c.id} href={`/homework?c=${c.id}${keep}`} title={c.name}
+                sub={p ? <span data-nums="">{Number(p.n)} set{live ? ` · ${Number(p.week) ? `${Number(p.week)} due this week` : "none due this week"}` : ""}</span> : "none set"}
+                trailing={cfg.recordSubmissions && rate !== null ? <span className="text-right"><b className={`block text-[15px] ${rate < 70 ? "text-warning" : ""}`} data-nums="">{rate}%</b><span className="text-[12px] text-muted-foreground">handed in</span></span> : undefined} />
+            );
+          })}
+        </RowList>
       )}
 
-      <form className="mb-5 flex flex-wrap items-end gap-2" method="get">
-        <Field label="Subject">
-          <select name="subject" defaultValue={sp.subject ?? ""} className={inputCls}>
-            <option value="">All subjects</option>
-            {allSubs.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Due from"><input name="from" type="date" defaultValue={sp.from ?? ""} className={inputCls} /></Field>
-        <Field label="Due to"><input name="to" type="date" defaultValue={sp.to ?? ""} className={inputCls} /></Field>
-        <button className={btnGhostCls}>Filter</button>
-        {(sp.subject || sp.from || sp.to) && (
-          <Link href="/homework" className="pb-2.5 text-[13.5px] font-medium text-primary">clear</Link>
-        )}
-      </form>
-
-      {clsOrdered.map((c) => {
-        const classRows = rows.filter((r) => r.classId === c.id);
-        if (!classRows.length) return null;
-        return (
-          <section key={c.id} className="mb-6">
-            <h2 className="mb-2 text-sm font-semibold">{c.name}
-              <span className="ml-2 text-[13px] font-normal text-muted-foreground" data-nums="">
-                {classRows.length} assignment{classRows.length === 1 ? "" : "s"}
-              </span>
-            </h2>
-            <DataTable head={["Title", "Subject", "Due", cfg.recordSubmissions ? "Hand-ins" : ""]}>
-              {classRows.slice(0, 8).map((r) => (
-                <Tr key={r.id}>
-                  <Td className="font-medium">
-                    <Link href={`/homework/${r.id}`} className="text-primary underline-offset-2 hover:underline">{r.title}</Link>
-                  </Td>
-                  <Td>{r.subject}</Td>
-                  <Td>{r.dueDate}</Td>
-                  <Td>{cfg.recordSubmissions ? `${nOf.get(r.id) ?? 0}/${rosterN.get(c.id) ?? 0}` : ""}</Td>
-                </Tr>
-              ))}
-            </DataTable>
-          </section>
-        );
-      })}
-      {rows.length === 0 && <Empty art={sp.subject || sp.from || sp.to ? "empty-search" : "empty-homework"}
-        title={sp.subject || sp.from || sp.to ? "Nothing matches" : "No homework set yet"}
-        hint={sp.subject || sp.from || sp.to ? "Try widening the filters." : "Teachers set homework from their own Homework page; it all shows here."} />}
-
-      <Card className="mt-2">
+      <Card className="mt-6">
         <h2 className="font-semibold">What this school records</h2>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Homework here is a record, not done in-app. Choose how much to track — marks
-          recorded twice (books AND the app) can be a pain, so that&apos;s off unless you want it.
-          Setting homework itself is the teachers&apos; job.
-        </p>
+        <p className="mt-1 text-[14px] text-muted-foreground">Teachers set the homework. Choose how much of what comes back is kept.</p>
         <form action={saveHomeworkConfig.bind(null, slug)} className="mt-3 flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-1.5 text-[14px]">
+          <label className="flex min-h-10 items-center gap-2 text-[14.5px]">
             <input type="checkbox" name="recordSubmissions" defaultChecked={cfg.recordSubmissions} />
-            Record hand-ins (parents see who submitted)
+            Who handed it in (parents see it)
           </label>
-          <label className="flex items-center gap-1.5 text-[14px]">
+          <label className="flex min-h-10 items-center gap-2 text-[14.5px]">
             <input type="checkbox" name="recordMarks" defaultChecked={cfg.recordMarks} />
-            Also record marks &amp; feedback in-app
+            Marks and feedback too
           </label>
           <SubmitButton className={btnCls} pendingText="Saving…">Save</SubmitButton>
         </form>
