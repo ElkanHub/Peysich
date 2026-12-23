@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -172,7 +173,7 @@ export default async function Reports({ params, searchParams }: {
           </span>
         ))}
       </div>
-      {viewingPast && <TermBanner term={{ ...term, state: termState(term), year: { name: yearName.get(term.yearId) ?? "" } }} />}
+      {viewingPast && <TermBanner term={{ ...term, state: termState(term, schoolToday(school)), year: { name: yearName.get(term.yearId) ?? "" } }} />}
 
       {/* ── sent to parents: one row per test, its own state, nothing blurred ── */}
       {/* ── sent to parents: one bordered row per send, same shape every time ── */}

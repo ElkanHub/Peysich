@@ -11,6 +11,7 @@ import { telegramConfigured } from "./providers/telegram";
 import { render, type Vars } from "./render";
 import { getSettings } from "./settings";
 import { smsParts } from "./sms-parts";
+import { normContact, outsideLimit } from "@/core/clock";
 import { TEMPLATES, urgentByDefault, type MessageKind } from "./templates";
 import { getBalance, getPrices, ghs, type Channel } from "./wallet";
 
@@ -40,6 +41,7 @@ export type NotifyOpts = {
   urgent?: boolean;   // may overdraw the wallet (emergencies and absence already do)
   fullText?: string;  // a phone-only parent gets this by SMS instead of the ping with a link
   messageId?: string; // the `messages` row this ping is for
+  freeOnly?: boolean; // the app, Telegram and email only: never costs the school
   logKind?: string;   // override the outbox kind (the sendSms shim uses it)
   /** A paper that goes with it: the PDF is attached on email and sent on Telegram.
    *  The SMS carries the kind's sentence, the ping that says it arrived. */
@@ -53,6 +55,7 @@ export type NotifyResult = {
   held: number;   // people whose paid ping was held: wallet empty
   failed: number;
   free: number;   // people reached by the app or Telegram only
+  testStopped: number; // SMS a test school did not send (core/clock.ts outsideLimit)
   channels: Record<Channel, number>;
   costPesewas: number;
   /** the paid ping's state after the inline send, for callers that say "sent by SMS" */
@@ -65,7 +68,9 @@ export type Recipient = {
   telegram: string | null; hasPush: boolean;
 };
 /** `sms` is false until mNotify is set up: no SMS is written or charged then. */
-export type RouteEnv = { sms: boolean; telegram: boolean; smsPrice: number };
+export type RouteEnv = { sms: boolean; telegram: boolean; smsPrice: number;
+  /** a test school: only these phones and addresses may be written to outside the app */
+  limit?: { allow: Set<string>; silent: boolean } | null };
 
 /** The shared sender says "SchoolSpec", so the text must say which school. */
 export const withSchoolName = (text: string, school: string) =>
@@ -76,26 +81,27 @@ export type Planned = {
 
 /** The routing rule, pure: which channels this person gets this message on,
  *  with the text and the price of each. */
-export function route(o: Pick<NotifyOpts, "school" | "kind" | "vars" | "link" | "url" | "fullText" | "doc" | "email">,
+export function route(o: Pick<NotifyOpts, "school" | "kind" | "vars" | "link" | "url" | "fullText" | "doc" | "email" | "freeOnly">,
   r: Recipient, env: RouteEnv): Planned[] {
   const vars = { school: o.school.name, link: o.link, ...o.vars };
   // no smartphone: the whole text by SMS, no link to tap
   const full = !!o.fullText && r.phoneOnly;
   const text = full ? render("blast", { text: o.fullText, school: o.school.name }) : render(o.kind, vars);
   const out: Planned[] = [];
+  const may = (to: string) => !env.limit || (!env.limit.silent && env.limit.allow.has(normContact(to)));
   if (r.userId && r.hasPush)
     out.push({ channel: "push", to: r.userId, body: text.slice(0, 140), parts: 1, price: 0, meta: { title: o.school.name, url: o.url ?? "/" } });
   // Telegram is the default for everything, papers included — free
   if (r.telegram && env.telegram)
     out.push({ channel: "telegram", to: r.telegram, body: text, parts: 1, price: 0, meta: o.doc ? { doc: o.doc } : {} });
   // email carries the papers and anything written for it — free
-  if (r.email && (o.email || o.doc))
+  if (r.email && (o.email || o.doc) && may(r.email))
     out.push({ channel: "email", to: r.email, body: text, parts: 1, price: 0,
       meta: { subject: o.email?.subject ?? `${o.school.name}: ${o.doc?.name ?? "message"}`,
         html: o.email?.html ?? `<p style="font-family:system-ui,sans-serif;font-size:15px">${text}</p>`,
         fromName: o.school.name, ...(o.doc ? { doc: o.doc } : {}) } });
   // the one paid channel: an SMS by mNotify, from the shared sender
-  if (r.phone && env.sms) {
+  if (r.phone && env.sms && !o.freeOnly && may(r.phone)) {
     const body = withSchoolName(text, o.school.name);
     const parts = smsParts(body);
     out.push({ channel: "sms", to: r.phone, body, parts, price: parts * env.smsPrice, meta: {} });
@@ -103,9 +109,9 @@ export function route(o: Pick<NotifyOpts, "school" | "kind" | "vars" | "link" | 
   return out;
 }
 
-export async function routeEnv(): Promise<RouteEnv> {
-  const prices = await getPrices();
-  return { sms: mnotifyConfigured(), telegram: telegramConfigured(), smsPrice: prices.sms.pricePesewas };
+export async function routeEnv(schoolId: string): Promise<RouteEnv> {
+  const [prices, limit] = await Promise.all([getPrices(), outsideLimit(schoolId)]);
+  return { sms: mnotifyConfigured() && !limit?.silent, telegram: telegramConfigured() && !limit?.silent, smsPrice: prices.sms.pricePesewas, limit };
 }
 
 const key = (to: NotifyTo) => to.kind === "phone" ? `phone:${to.phone}` : `${to.kind}:${to.id}`;
@@ -144,7 +150,7 @@ export async function loadRecipients(schoolId: string, tos: NotifyTo[]): Promise
 }
 
 const empty = (status: NotifyResult["status"] = "skipped"): NotifyResult => ({
-  sent: 0, held: 0, failed: 0, free: 0, costPesewas: 0, status,
+  sent: 0, held: 0, failed: 0, free: 0, testStopped: 0, costPesewas: 0, status,
   channels: { sms: 0, telegram: 0, push: 0, email: 0 },
 });
 
@@ -154,7 +160,7 @@ type Row = Omit<NotifyOpts, "school">;
  *  for the confirm box ("27 by SMS, 153 free. Cost GHS 1.35."). */
 export async function quoteNotify(school: NotifySchool, rows: Row[]) {
   const [env, people, balance] = await Promise.all([
-    routeEnv(), loadRecipients(school.id, rows.map((r) => r.to)), getBalance(school.id),
+    routeEnv(school.id), loadRecipients(school.id, rows.map((r) => r.to)), getBalance(school.id),
   ]);
   const q = { sms: 0, free: 0, costPesewas: 0, balance };
   for (const row of rows) {
@@ -177,11 +183,12 @@ export async function notifyMany(school: NotifySchool, rows: Row[]): Promise<Not
   const total = empty();
   if (!rows.length) return total;
   const [env, people, balance0, settings] = await Promise.all([
-    routeEnv(), loadRecipients(school.id, rows.map((r) => r.to)), getBalance(school.id), getSettings(),
+    routeEnv(school.id), loadRecipients(school.id, rows.map((r) => r.to)), getBalance(school.id), getSettings(),
   ]);
   const overdraft = Number(settings.overdraft_pesewas) || 0;
   const started = new Date();
   let balance = balance0;
+  const stopped = (phone: string | null) => !!phone && !!env.limit && (env.limit.silent || !env.limit.allow.has(normContact(phone)));
   const inserts: (typeof outbox.$inferInsert)[] = [];
   const charges: (typeof walletLedger.$inferInsert)[] = [];
 
@@ -213,6 +220,7 @@ export async function notifyMany(school: NotifySchool, rows: Row[]): Promise<Not
     }
     if (paid) total.sent++; else if (held) total.held++;
     if (!paid && free) total.free++;
+    if (!row.freeOnly && stopped(r.phone)) total.testStopped++;
   }
   if (!inserts.length) return total;
   await db.insert(outbox).values(inserts);
@@ -244,6 +252,7 @@ export function sentSentence(r: NotifyResult, who = "parents") {
   if (r.sent) out.push(`${r.sent} ${who} told (${r.channels.sms} SMS · ${ghs(r.costPesewas)}).`);
   if (r.held) out.push(`${r.held} SMS waiting — not enough messaging balance. They send by themselves after a top-up under Billing.`);
   if (r.free) out.push(`${r.free} reached free — ${[r.channels.push && `${r.channels.push} in the app`, r.channels.telegram && `${r.channels.telegram} on Telegram`, r.channels.email && `${r.channels.email} by email`].filter(Boolean).join(", ")}.`);
+  if (r.testStopped) out.push(`${r.testStopped} SMS not sent: this is a test school.`);
   return out.join(" ");
 }
 

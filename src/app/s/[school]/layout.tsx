@@ -1,3 +1,4 @@
+import { testDateOf } from "@/core/clock";
 import { requireSchool } from "@/core/school-context";
 import { getNavBadges } from "@/core/badges";
 import { getUnackedAnnouncements } from "@/modules/comms/unacked";
@@ -40,7 +41,7 @@ export default async function SchoolLayout({ children, params }: {
     getUnackedAnnouncements(school.id, user.id, user.role),
     user.role === "admin" ? getBalance(school.id) : null,
   ]);
-  const walletLow = balance !== null && balance < LOW_BALANCE_PESEWAS;
+  const walletLow = balance !== null && !testDateOf(school) && balance < LOW_BALANCE_PESEWAS;
   const held = walletLow && balance !== null && balance <= 0 ? await heldCount(school.id) : 0;
   // frozen: the subscription lapsed, or no term can take writes. Everything
   // stays readable; the server refuses writes; one card says what to do.
@@ -61,6 +62,11 @@ export default async function SchoolLayout({ children, params }: {
   return (
     <Shell schoolName={school.name} role={user.role} userName={user.name} modules={modules}
       badges={badges} logoUrl={logoUrl} avatarUrl={avatarUrl} allowedTabs={grants?.tabs ?? null}>
+      {testDateOf(school) && (
+        <Banner tone="warning" action={user.role === "admin" ? { href: "/settings#test-date", label: "Change" } : undefined}>
+          <b>Test date: {new Date(testDateOf(school) + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" })}.</b> The app behaves as if it were this day. No SMS, email or Telegram leaves it.
+        </Banner>
+      )}
       {/* page-level notices, one Banner each, in a fixed order: trial → payment → frozen → wallet */}
       {trialDays !== null && user.role === "admin" && (
         <Banner tone="brand" action={{ href: "/billing", label: "Choose a plan" }}>
@@ -81,7 +87,7 @@ export default async function SchoolLayout({ children, params }: {
               ? <><b>{school.status === "expired" ? "Your free trial has ended." : "Your subscription has ended."}</b> Everything is kept and readable{until ? ` until ${fmtDay(until)}` : ""}. {school.status === "expired" ? "Choose a plan to carry on." : "Renew to open the next term."}</>
               : <><b>The school&apos;s account is paused.</b> Records are kept and readable.</>
             : term?.state === "closed"
-              ? <><b>{term.year.name} is closed.</b> {user.role === "admin" ? "Open the next term when school resumes." : "Records stay readable until the next term opens."}</>
+              ? <><b>{term.name} is closed.</b> {user.role === "admin" ? "The next term opens by itself on its first day." : "Records stay readable until the next term opens."}</>
               : <><b>{term?.name} has ended.</b> {user.role === "admin" ? "Close it from Home, then open the next term." : "Records stay readable until the next term opens."}</>}
         </Banner>
       )}

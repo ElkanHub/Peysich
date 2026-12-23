@@ -1,4 +1,5 @@
 "use server";
+import { schoolToday } from "@/core/clock";
 import { and, eq, ne, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -125,7 +126,7 @@ export async function exitStudent(slug: string, id: string, f: FormData) {
   if (hasIssues && f.get("override") !== "on")
     redirect(`/students/${id}/exit?err=clearance`);
 
-  const exitDate = String(f.get("exitDate") || "") || new Date().toISOString().slice(0, 10);
+  const exitDate = String(f.get("exitDate") || "") || schoolToday(school);
   await db.update(students).set({
     status: reason === "completed" ? "alumni" : "left",
     exitDate, exitReason: reason,

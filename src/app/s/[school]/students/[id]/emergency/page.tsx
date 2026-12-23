@@ -13,7 +13,7 @@ export default async function Emergency({ params }: { params: Promise<{ school: 
   const { school: slug, id } = await params;
   const { school, s, parents } = await emergencyContext(slug, id);
   const tos = parents.map((p) => ({ kind: "guardian" as const, id: p.id }));
-  const [env, people] = await Promise.all([routeEnv(), loadRecipients(school.id, tos)]);
+  const [env, people] = await Promise.all([routeEnv(school.id), loadRecipients(school.id, tos)]);
   // who gets it, and on what — the same routing rule the send uses
   const who = parents.map((p) => {
     const r = people.get(`guardian:${p.id}`);

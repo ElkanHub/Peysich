@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -274,7 +275,7 @@ export default async function StaffFile({ params }: {
             </p>
             <form action={markStaffLeft.bind(null, slug, id)} className="mt-3 grid grid-cols-2 gap-2.5">
               <Field label="Last working day">
-                <input name="exitDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} className={inputCls} />
+                <input name="exitDate" type="date" defaultValue={schoolToday(school)} className={inputCls} />
               </Field>
               <Field label="Note"><input name="exitNote" placeholder="Resigned — relocating" className={inputCls} /></Field>
               <SubmitButton className={btnGhostCls + " col-span-2 text-danger"} pendingText="Recording…">

@@ -1,3 +1,4 @@
+import { schoolTodayById } from "./clock";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -25,7 +26,7 @@ export async function getParentChildren(schoolId: string, userId: string, termId
 
   // the ledger is the truth for "does this child owe" (arrears included)
   const owing = await balancesFor(schoolId, kids.map((k) => k.id));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await schoolTodayById(schoolId);
   return Promise.all(kids.map(async (k) => {
     const [todayRec] = await db.select().from(attendanceRecords)
       .where(and(eq(attendanceRecords.studentId, k.id), eq(attendanceRecords.date, today)));

@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq, isNull } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -103,7 +104,7 @@ export default async function ExitStudent({ params, searchParams }: {
               </select>
             </Field>
             <Field label="Effective exit date">
-              <input name="exitDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} className={inputCls} />
+              <input name="exitDate" type="date" defaultValue={schoolToday(school)} className={inputCls} />
             </Field>
             <Field label="Destination school (goes on the leaving certificate)">
               <input name="exitDestination" placeholder="e.g. Sunrise Academy, Kumasi" className={inputCls} />

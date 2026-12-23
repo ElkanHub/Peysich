@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { classes, subjects, students, componentScores, reportCards } from "@/db/schema";
+import { classes, subjects, students, reportCards } from "@/db/schema";
 import { requireModule, getCurrentTerm } from "@/core/school-context";
+import { scoreSheetStatus } from "@/core/term-plan";
 import { PageHeader, btnCls } from "@/ui/kit";
 import { cn } from "@/lib/utils";
 
@@ -20,22 +21,20 @@ export default async function Matrix({ params }: { params: Promise<{ school: str
     db.select({ classId: students.classId, n: sql<number>`count(*)` }).from(students)
       .where(and(eq(students.schoolId, school.id), eq(students.status, "active")))
       .groupBy(students.classId),
-    db.select({
-      classId: componentScores.classId, subjectId: componentScores.subjectId,
-      n: sql<number>`count(distinct ${componentScores.studentId})`,
-    }).from(componentScores)
-      .where(and(eq(componentScores.schoolId, school.id), eq(componentScores.termId, term.id)))
-      .groupBy(componentScores.classId, componentScores.subjectId),
+    scoreSheetStatus(school.id, term.id),
     db.select({ n: sql<number>`count(*)` }).from(reportCards)
       .where(and(eq(reportCards.schoolId, school.id), eq(reportCards.termId, term.id),
         eq(reportCards.published, true))),
   ]);
   const rosterN = new Map(rosters.map((r) => [r.classId, Number(r.n)]));
-  const cell = new Map(entered.map((e) => [`${e.classId}:${e.subjectId}`, Number(e.n)]));
+  // the same count Home uses: children with an exam mark
+  const cell = entered.have;
+  // preschool is skills, and a class only sits its own section's subjects
+  const isSheet = new Set(entered.sheets.map((x) => `${x.classId}:${x.subjectId}`));
 
   return (
     <div>
-      <PageHeader title="Score-entry completeness" sub={`${term.name} · every class × subject at a glance`}
+      <PageHeader title="Score-entry completeness" sub={`${term.name} · children with an exam mark, by class and subject`}
         action={
           <Link href="/reports" className={btnCls}>Release results → Reports</Link>
         } />
@@ -56,6 +55,7 @@ export default async function Matrix({ params }: { params: Promise<{ school: str
                 <tr key={c.id} className="border-t border-border">
                   <td className="px-3 py-1.5 font-medium">{c.name}</td>
                   {subs.map((s) => {
+                    if (!isSheet.has(`${c.id}:${s.id}`)) return <td key={s.id} className="px-1 py-1.5 text-center text-faint">—</td>;
                     const n = cell.get(`${c.id}:${s.id}`) ?? 0;
                     const pct = total ? n / total : 0;
                     return (

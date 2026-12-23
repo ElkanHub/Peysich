@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
@@ -59,7 +60,7 @@ export default async function HomeworkDetail({ params }: {
       eq(submissions.assignmentId, id),
       eq(submissions.schoolId, school.id)));
     const byKid = new Map(kidSubs.map((s) => [s.studentId, s]));
-    const today = new Date().toISOString().slice(0, 10);
+    const today = schoolToday(school);
     return (
       <div className="max-w-lg">
         <PageHeader title={a.title} sub={`${a.className} · ${a.subject} · due ${a.dueDate}`} />

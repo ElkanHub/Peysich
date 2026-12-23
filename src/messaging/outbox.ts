@@ -1,3 +1,4 @@
+import { normContact, outsideLimit } from "@/core/clock";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { outbox, walletLedger } from "@/db/schema";
@@ -93,6 +94,11 @@ export async function drainOutbox(opts: { ids?: string[]; limit?: number } = {})
   let sent = 0, failed = 0, waiting = 0, starved = 0;
   const one = async (r: OutboxRow) => {
     if (r.channel === "whatsapp") { failed++; return failRow(r, "WhatsApp is no longer a channel"); }
+    // a test school's messages never reach a stranger, whichever door wrote them
+    const limit = r.schoolId && r.channel !== "push" ? await outsideLimit(r.schoolId) : null;
+    if (limit && (limit.silent || (r.channel !== "telegram" && !limit.allow.has(normContact(r.to))))) {
+      failed++; return failRow(r, "Test school: not sent outside the app");
+    }
     // no key yet (only rows written before the key was removed): wait, then go
     if (!configured(r)) { waiting++; return wait(r, minutes(60)); }
     try {

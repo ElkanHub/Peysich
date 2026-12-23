@@ -1,4 +1,5 @@
 "use server";
+import { schoolToday } from "@/core/clock";
 import { and, eq, desc, gte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -22,7 +23,7 @@ export async function saveRegister(slug: string, classId: string, f: FormData) {
     if (!scope?.homeroomIds.has(classId))
       throw new Error("Only the class teacher marks this register");
   }
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
   const dateRaw = String(f.get("date") || today);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : today;
   // guards return (never throw) so the register screen can route to the
@@ -40,7 +41,7 @@ export async function saveRegister(slug: string, classId: string, f: FormData) {
   const allTerms = await listTerms(school.id);
   const term = allTerms.find((t) => inTerm(t, date));
   if (!term) return { err: "term" as const, msg: "That day is outside every term's dates. Check the term dates under School settings." };
-  if (!termWritable(term)) return { err: "term" as const, msg: whyNotWritable(term) };
+  if (!termWritable(term, today)) return { err: "term" as const, msg: whyNotWritable(term, today) };
 
   const roster = await db.select({ id: students.id }).from(students)
     .where(and(eq(students.schoolId, school.id), eq(students.classId, classId),

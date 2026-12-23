@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -61,10 +62,10 @@ function weekIndex(termStart: string, iso: string) {
 }
 
 export async function computeSnapshot(
-  school: { id: string; settings: unknown },
+  school: { id: string; isTest?: boolean; settings: unknown },
   term: { id: string; name: string; startsAt: string; endsAt: string; year?: { name: string } | null } | null,
 ): Promise<Snapshot> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
   const schoolId = school.id;
 
   const [roster, allCls, allLvs, allGuardianLinks, allGuardians] = await Promise.all([
@@ -441,11 +442,11 @@ export async function computeSnapshot(
 
 /** Today's snapshot — read it, or compute-and-store it on the first visit. */
 export async function getSnapshot(
-  school: { id: string; settings: unknown },
+  school: { id: string; isTest?: boolean; settings: unknown },
   term: Parameters<typeof computeSnapshot>[1],
   force = false,
 ): Promise<Snapshot> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
   if (!force) {
     const [row] = await db.select().from(analyticsSnapshots).where(and(
       eq(analyticsSnapshots.schoolId, school.id), eq(analyticsSnapshots.day, today)));

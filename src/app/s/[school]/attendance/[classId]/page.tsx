@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq, inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -33,7 +34,7 @@ export default async function ClassRegister({ params, searchParams }: {
     if (!scope?.homeroomIds.has(classId)) notFound(); // subject teachers have no register here
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
   // admins may open a PAST day to correct it from the record book
   const date = !isTeacher && dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dateParam <= today
     ? dateParam : today;
@@ -48,7 +49,7 @@ export default async function ClassRegister({ params, searchParams }: {
         <Card>
           <p className="text-[22px] font-bold">No school today</p>
           <p className="mt-1 text-[15px] text-muted-foreground">
-            {holiday ? `${date} is a holiday: ${holiday}.` : `${date} is a weekend.`} There is no register to keep.
+            {holiday ? `${holiday}, ${date}.` : `${date} is a weekend.`} There is no register to keep.
           </p>
           <Link href="/attendance" className={btnGhostCls + " mt-4"}>Back to attendance</Link>
         </Card>

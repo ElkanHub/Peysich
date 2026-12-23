@@ -1,3 +1,7 @@
+import { schoolToday } from "@/core/clock";
+import { getPlan, isSchoolDay, nextTermOf, scoreSheetStatus, termFacts } from "@/core/term-plan";
+import { fmtKey, needsToday, phaseLine, termPhase, upcoming } from "@/core/term-phase";
+import { KeyDates } from "@/ui/key-dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, eq, desc, sql, inArray } from "drizzle-orm";
@@ -5,7 +9,7 @@ import { db } from "@/db";
 import {
   students, staff, classes, subjects, staffNudges, timetableEntries, periodSlots,
   assignments, submissions, announcements, events, attendanceRecords, feeInvoices,
-  scorePublications, feeItems, componentScores,
+  scorePublications, feeItems,
 } from "@/db/schema";
 import { requireSchool, getCurrentTerm, getTeacherScope } from "@/core/school-context";
 import { getStructure } from "@/core/academics";
@@ -57,6 +61,15 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
   const { school: slug } = await params;
   const { school, user } = await requireSchool(slug);
   const term = await getCurrentTerm(school.id);
+  // where the term stands today decides what each home asks of people
+  const today = schoolToday(school);
+  const [plan, next, schoolDay] = await Promise.all([
+    term ? getPlan(term.id) : [], term ? nextTermOf(school.id, term) : null, isSchoolDay(school.id, today),
+  ]);
+  const phase = term ? termPhase(term, plan, today) : null;
+  const inSession = schoolDay && !!term && term.state === "open" && today >= term.startsAt;
+  const lessonDay = inSession
+    ? (["mon", "tue", "wed", "thu", "fri"] as const)[new Date(today + "T12:00:00Z").getUTCDay() - 1] : null;
 
   if (user.role === "parent") {
     const kids = await getParentChildren(school.id, user.id, term?.id);
@@ -69,7 +82,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
       <div>
         <WelcomeHero role="parent" name={user.name} schoolId={school.id} title="Your children at school"
           line={`Attendance, fees and report cards from ${school.name}, in one place.`} />
-        <TermPulseBar school={school} slug={slug} />
+        <TermPulseBar school={school} slug={slug} family />
         {kids.length === 0 && (
           <div className="rounded-lg bg-kraft px-6 py-7 text-center text-on-kraft shadow-[var(--shadow-sm)]">
             <Spot name="empty-students" size={160} className="mx-auto mb-3 h-24 w-40" />
@@ -97,7 +110,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
                 {/* the two facts a parent checks, as pills — the same two, in the same place, every day */}
                 <p className="mt-4 flex flex-wrap gap-2">
                   <span className={`${pill} ${k.today === "absent" ? "bg-danger-soft text-danger" : k.today ? "bg-success-soft text-success" : "bg-muted text-muted-foreground"}`}>
-                    {k.today === "absent" ? "Absent today" : k.today ? "✓ In school today" : "Not marked yet"}
+                    {k.today === "absent" ? "Absent today" : k.today ? "✓ In school today" : inSession ? "Not marked yet" : "No school today"}
                   </span>
                   <span className={`${pill} ${k.owingPesewas > 0 ? "bg-danger-soft text-danger" : "bg-success-soft text-success"}`} data-nums="">
                     {k.owingPesewas > 0
@@ -126,6 +139,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
             );
           })}
         </div>
+        {term && <KeyDates className="mt-4" rows={upcoming(term, plan.filter((p) => p.kind !== "scores_due"), today, next)} />}
       </div>
     );
   }
@@ -133,10 +147,9 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
   if (user.role === "student") {
     const me = await getStudentSelf(school.id, user.id);
     if (!me) return <p className="text-sm text-muted-foreground">No student profile linked.</p>;
-    const dayIdx = new Date().getDay(); // 1..5 = mon..fri
-    const dayKey = (["", "mon", "tue", "wed", "thu", "fri", ""] as const)[dayIdx] || null;
+    const dayKey = lessonDay;
     const userImage = (user as { image?: string | null }).image ?? null;
-    const [today, due, anns, cls2, attRows, released, unacked, avatarUrl] = await Promise.all([
+    const [lessonsToday, due, anns, cls2, attRows, released, unacked, avatarUrl] = await Promise.all([
       dayKey && me.classId
         ? db.select({ startMin: periodSlots.startMin, endMin: periodSlots.endMin, subject: subjects.name })
             .from(timetableEntries)
@@ -175,7 +188,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
           inArray(submissions.assignmentId, due.map((d) => d.id))))
       : [];
     const submitted = new Set(subm.map((s) => s.assignmentId));
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = today;
     const fmt = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
     const att = Number(attRows[0]?.att ?? 0), abs = Number(attRows[0]?.abs ?? 0);
     const attPct = att + abs > 0 ? Math.round((att / (att + abs)) * 100) : null;
@@ -187,7 +200,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
       <div className="max-w-2xl">
         <WelcomeHero role="student" name={me.firstName} schoolId={school.id} title={`Ready for today, ${me.firstName}?`}
           line={`${cls2[0]?.name ?? "No class"}${me.admissionNo ? ` · Admission No ${me.admissionNo}` : ""} · lessons, homework and results below.`} />
-        <TermPulseBar school={school} slug={slug} />
+        <TermPulseBar school={school} slug={slug} family />
 
         {/* the student's own file card — personal AND official (the phone hero already carries it) */}
         <Card className="mb-5 max-sm:hidden">
@@ -257,9 +270,9 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
         <div className="grid gap-4 sm:grid-cols-2">
           <Card>
             <h2 className="font-semibold">Today&apos;s lessons</h2>
-            {today.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No lessons scheduled.</p>}
+            {lessonsToday.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No lessons scheduled.</p>}
             <ul className="mt-2 space-y-1 text-sm">
-              {today.map((l, i) => (
+              {lessonsToday.map((l, i) => (
                 <li key={i} data-nums="">{fmt(l.startMin)}–{fmt(l.endMin)} · <span className="font-medium">{l.subject}</span></li>
               ))}
             </ul>
@@ -278,6 +291,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
           </Card>
         </div>
 
+        {term && <KeyDates className="mt-4" rows={upcoming(term, plan.filter((p) => p.kind !== "scores_due"), today, next)} />}
         <Card className="mt-4">
           <h2 className="font-semibold">Announcements</h2>
           <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
@@ -293,8 +307,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
     // the teacher's morning in one screen: register duty, today's lessons,
     // marking backlog, announcements — plus any admin nudges still live
     const scope = await getTeacherScope(school.id, user.id);
-    const today = new Date().toISOString().slice(0, 10);
-    const dayKey = (["", "mon", "tue", "wed", "thu", "fri", ""] as const)[new Date().getDay()] || null;
+    const dayKey = lessonDay;
     const allCls = await db.select().from(classes).where(eq(classes.schoolId, school.id));
     const clsName = new Map(allCls.map((c) => [c.id, c.name]));
     const homerooms = allCls.filter((c) => scope?.homeroomIds.has(c.id));
@@ -332,6 +345,10 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
         : [],
     ]);
     const marked = new Set(markedRows.map((r) => r.classId));
+    // scores are only asked for once exams have started
+    const sheetsAsked = !!term && !!scope && ["exams", "closing", "ended"].includes(phase!);
+    const mySheets = sheetsAsked ? (await scoreSheetStatus(school.id, term.id)).missing.filter((m) => m.teacherId === scope.staffId) : [];
+    const scoresDue = plan.find((p) => p.kind === "scores_due")?.startsOn;
     const unmarkedSubs = myAssignments.length
       ? await db.select({ assignmentId: submissions.assignmentId, n: sql<number>`count(*) filter (where mark is null)` })
           .from(submissions)
@@ -350,8 +367,8 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
 
     return (
       <div>
-        <WelcomeHero role="teacher" name={user.name} schoolId={school.id} title="Your classes today"
-          line="Mark the register, enter scores and set homework. Everything that needs you is below." />
+        <WelcomeHero role="teacher" name={user.name} schoolId={school.id} title={inSession ? "Your classes today" : "No classes today"}
+          line={term ? phaseLine(term, plan, today, next, false) : "Mark the register, enter scores and set homework. Everything that needs you is below."} />
         <TermPulseBar school={school} slug={slug} />
         {!scope && (
           <p className="mb-4 text-sm text-muted-foreground">
@@ -375,7 +392,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
           </div>
         ))}
 
-        {homerooms.length > 0 && (
+        {homerooms.length > 0 && inSession && (
           <>
             <h2 className="mb-2.5 text-sm font-semibold">My register{homerooms.length === 1 ? "" : "s"}</h2>
             {/* the teacher's one job at 7:30 — the tinted card with the register book */}
@@ -394,6 +411,21 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
               ))}
             </div>
           </>
+        )}
+
+        {mySheets.length > 0 && (
+          <div className="mt-6">
+            <SectionHead title="Your scores to finish"
+              sub={scoresDue ? today > scoresDue ? `Late: they were due ${fmtKey(scoresDue)}` : `Due ${fmtKey(scoresDue)}` : undefined} />
+            <RowList>
+              {mySheets.slice(0, 6).map((m) => (
+                <Row key={`${m.classId}:${m.subjectId}`} href={`/assessment/${m.classId}/${m.subjectId}`}
+                  title={`${clsName.get(m.classId)} · ${S.subjectById.get(m.subjectId)?.name ?? ""}`} sub="Some children have no exam mark yet"
+                  trailing={<span className="text-[14px] font-medium text-primary">Enter →</span>} />
+              ))}
+            </RowList>
+            {mySheets.length > 6 && <Link href="/assessment" className="mt-2 inline-block text-[14px] font-medium text-primary">All {mySheets.length} sheets →</Link>}
+          </div>
         )}
 
         <div className="mt-6 grid gap-4 lg:grid-cols-3">
@@ -435,12 +467,12 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
             </ul>
           </Card>
         </div>
+        {term && <KeyDates className="mt-4" rows={upcoming(term, plan, today, next)} />}
       </div>
     );
   }
 
   // ── admin (and platform_admin visiting): the 90-second morning check ──
-  const today = new Date().toISOString().slice(0, 10);
   const [[st], allCls, attToday, fees, anns, evts, rosters] = await Promise.all([
     db.select({ n: sql<number>`count(*)` }).from(students)
       .where(and(eq(students.schoolId, school.id), eq(students.status, "active"))),
@@ -468,18 +500,11 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
       .groupBy(students.classId),
   ]);
   const S = await getStructure(school.id);
-  const [[feeItemCount], [invitedTeachers], entered] = await Promise.all([
+  const [[feeItemCount], [invitedTeachers], sheetStatus] = await Promise.all([
     db.select({ n: sql<number>`count(*)` }).from(feeItems).where(eq(feeItems.schoolId, school.id)),
     db.select({ n: sql<number>`count(*)` }).from(staff)
       .where(and(eq(staff.schoolId, school.id), sql`${staff.userId} is not null`)),
-    term
-      ? db.select({
-          classId: componentScores.classId, subjectId: componentScores.subjectId,
-          n: sql<number>`count(distinct ${componentScores.studentId})`,
-        }).from(componentScores)
-          .where(and(eq(componentScores.schoolId, school.id), eq(componentScores.termId, term.id)))
-          .groupBy(componentScores.classId, componentScores.subjectId)
-      : [],
+    term ? scoreSheetStatus(school.id, term.id) : { sheets: [], missing: [], have: new Map<string, number>() },
   ]);
   const docSign = (school.settings as { docSign?: { headSigKey?: string; adminSigKey?: string } }).docSign ?? {};
   const setupItems = [
@@ -498,28 +523,18 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
   const presentToday = attToday.reduce((a, r) => a + Number(r.present), 0);
   const totalToday = attToday.reduce((a, r) => a + Number(r.total), 0);
   const outstanding = Number(f.billed) - Number(f.paid);
-  // a "sheet" is one class × subject that takes scores (preschool is skills-based);
-  // it is missing while fewer children have a mark than sit in the class
-  const enteredN = new Map(entered.map((e) => [`${e.classId}:${e.subjectId}`, Number(e.n)]));
-  const sheets = allCls.flatMap((c) => S.sectionOfClass(c) === "preschool" || !(rosterN.get(c.id) ?? 0) ? []
-    : S.effectiveSubjectIds(c.id).map((subjectId) => ({ classId: c.id, subjectId })));
-  const missing = sheets.filter((x) => (enteredN.get(`${x.classId}:${x.subjectId}`) ?? 0) < (rosterN.get(x.classId) ?? 0));
+  const { sheets, missing } = sheetStatus;
+  const scoresAsked = ["exams", "closing", "ended"].includes(phase ?? "");
 
   const billed = Number(f.paid) + outstanding;
-  const unmarked = Math.max(0, allCls.length - markedCount);
-  const needs = [
-    unmarked > 0 && term && { href: "/attendance", what: `${unmarked} register${unmarked === 1 ? "" : "s"} not marked`,
-      why: "Parents of absent children are not told until the register is saved.", go: "Remind the teachers" },
-    outstanding > 0 && { href: "/fees?tab=reminders", what: `GHS ${(outstanding / 100).toLocaleString()} still owed`,
-      why: "Send a reminder to every parent who is past the due date.", go: "Send reminders" },
-    missing.length > 0 && { href: "/assessment/matrix", what: `${missing.length} score sheet${missing.length === 1 ? "" : "s"} missing`,
-      why: "Report cards cannot go out until every sheet is entered.", go: "See which ones" },
-  ].filter((n): n is { href: string; what: string; why: string; go: string } => !!n);
+  const withPupils = allCls.filter((c) => (rosterN.get(c.id) ?? 0) > 0);
+  const needs = term
+    ? needsToday(term, plan, today, await termFacts(school.id, term, today, withPupils.filter((c) => !attByClass.has(c.id)).length), next) : [];
 
   return (
     <div>
       <WelcomeHero role="admin" name={user.name} schoolId={school.id} title={`Welcome back to ${school.name}`}
-        line={school.branding.motto || "What needs you today is below, most urgent first."} />
+        line={term ? phaseLine(term, plan, today, next) : school.branding.motto || "What needs you today is below, most urgent first."} />
       <TermPulseBar school={school} slug={slug} admin />
       {!term && (
         <Card className="mb-6">
@@ -530,30 +545,14 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
           </p>
         </Card>
       )}
-      <SetupChecklist schoolName={school.name} items={setupItems}
-        installation={school.installation === "none" ? "offer" : installing(school) ? "arranged" : null} />
-
-      <StatStrip className="mb-0">
-        <Stat label="Active students" value={String(st.n)} icon={<Users size={18} />}
-          hint={`in ${allCls.length} class${allCls.length === 1 ? "" : "es"}`} />
-        <Stat label="Present today" value={totalToday ? `${presentToday}/${totalToday}` : "—"} icon={<ClipboardCheck size={18} />}
-          hint={totalToday ? `${Math.round((presentToday / totalToday) * 100)}% of those marked are in school` : "No register saved yet today"}
-          tone={totalToday && presentToday / totalToday < 0.85 ? "danger" : "default"} />
-        <Stat label="Collected this term" value={`GHS ${(Number(f.paid) / 100).toLocaleString()}`} tone="success" icon={<Wallet size={18} />}
-          hint={billed > 0 ? `${Math.round((Number(f.paid) / billed) * 100)}% of what was billed` : "No bills created yet"} />
-        <Stat label="Outstanding" value={`GHS ${(outstanding / 100).toLocaleString()}`} icon={<WalletCards size={18} />}
-          hint={outstanding > 0 ? `${Math.round((outstanding / billed) * 100)}% still to collect` : "Nothing owed"}
-          tone={outstanding > 0 ? "danger" : "success"} />
-      </StatStrip>
-
       {/* what needs a decision today, most urgent first; each one goes straight to where it is fixed */}
       {needs.length > 0 && (
         <>
           <SectionHead title={<span className="flex items-center gap-2"><CircleAlert size={17} className="text-warning" /> Needs you today</span>}
-            sub={`${needs.length} thing${needs.length === 1 ? "" : "s"}`} className="mt-5" />
-          <RowList>
+            sub={`${needs.length} thing${needs.length === 1 ? "" : "s"}`} className="mt-1" />
+          <RowList className="mb-5">
             {needs.map((n, i) => (
-              <Row key={n.href} href={n.href}
+              <Row key={n.key} href={n.href}
                 lead={<span className="flex h-10 w-10 items-center justify-center rounded-full bg-warning-soft text-[15px] font-bold text-warning" data-nums="">{i + 1}</span>}
                 title={n.what} sub={n.why}
                 trailing={<span className={btnCls + " h-8 px-3 text-[13px] max-sm:hidden"}>{n.go}</span>} />
@@ -562,14 +561,34 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
         </>
       )}
 
+      {needs.length === 0 && term && (
+        <p className="mb-5 rounded-lg bg-success-soft px-4 py-3 text-[15px] font-medium text-success">Nothing needs you today ✓</p>
+      )}
+
+      <SetupChecklist schoolName={school.name} items={setupItems}
+        installation={school.installation === "none" ? "offer" : installing(school) ? "arranged" : null} />
+
+      <StatStrip className="mb-0">
+        <Stat label="Active students" value={String(st.n)} icon={<Users size={18} />}
+          hint={`in ${allCls.length} class${allCls.length === 1 ? "" : "es"}`} />
+        <Stat label="Present today" value={totalToday ? `${presentToday}/${totalToday}` : "—"} icon={<ClipboardCheck size={18} />}
+          hint={totalToday ? `${Math.round((presentToday / totalToday) * 100)}% of those marked are in school` : inSession ? "No register saved yet today" : "No school today"}
+          tone={totalToday && presentToday / totalToday < 0.85 ? "danger" : "default"} />
+        <Stat label="Collected this term" value={`GHS ${(Number(f.paid) / 100).toLocaleString()}`} tone="success" icon={<Wallet size={18} />}
+          hint={billed > 0 ? `${Math.round((Number(f.paid) / billed) * 100)}% of what was billed` : "No bills created yet"} />
+        <Stat label="Outstanding" value={`GHS ${(outstanding / 100).toLocaleString()}`} icon={<WalletCards size={18} />}
+          hint={outstanding > 0 ? `${Math.round((outstanding / billed) * 100)}% still to collect` : "Nothing owed"}
+          tone={outstanding > 0 ? "danger" : "success"} />
+      </StatStrip>
+
       {/* quick actions: big, coloured, with the art — where the eye lands */}
       <SectionHead title="Quick actions" className="mt-5" />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Tile href="/students/new" label="Add a student" hint="Admission in two minutes" spot="spot-add-student" tone="brand" />
-        <Tile href="/attendance" label="Mark attendance" hint={`${markedCount} of ${allCls.length} registers in`} spot="spot-register" tone="success" />
+        <Tile href="/attendance" label="Mark attendance" hint={inSession ? `${markedCount} of ${withPupils.length} registers in` : "No school today"} spot="spot-register" tone="success" />
         <Tile href="/comms" label="Message parents" hint="Notice or SMS" spot="spot-megaphone" tone="warning" />
         <Tile href="/fees" label="Take a payment" hint="Cash, MoMo or bank" spot="spot-receipt" tone="soft" />
-        <Tile href="/assessment/matrix" label="Check scores" hint={missing.length ? `${missing.length} sheet${missing.length === 1 ? "" : "s"} missing` : "Every sheet is in"} spot="spot-report-card" tone="danger" className="max-sm:col-span-2" />
+        <Tile href="/assessment/matrix" label="Check scores" hint={!missing.length ? "Every sheet is in" : scoresAsked ? `${missing.length} sheet${missing.length === 1 ? "" : "s"} missing` : "Class tests and exams"} spot="spot-report-card" tone="danger" className="max-sm:col-span-2" />
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
@@ -577,7 +596,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
         <Card className="lg:col-span-2">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">Attendance today</h2>
-            <span className="text-[13px] text-muted-foreground">{markedCount}/{allCls.length} classes marked</span>
+            <span className="text-[13px] text-muted-foreground">{inSession ? `${markedCount}/${withPupils.length} classes marked` : "No school today"}</span>
           </div>
           <div className="mt-4 space-y-2.5">
             {allCls.slice(0, 8).map((c) => {
@@ -594,7 +613,7 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
                     )}
                   </span>
                   <span data-nums="" className="w-28 shrink-0 whitespace-nowrap text-right text-[13px] text-muted-foreground">
-                    {pct !== null ? `${pct}% · ${a!.present}/${a!.total}` : `${total} · not marked`}
+                    {pct !== null ? `${pct}% · ${a!.present}/${a!.total}` : inSession && total ? `${total} · not marked` : `${total}`}
                   </span>
                 </Link>
               );
@@ -608,7 +627,8 @@ export default async function Dashboard({ params }: { params: Promise<{ school: 
         </Card>
 
         <div className="space-y-4">
-          {term && sheets.length > 0 && (
+          {term && <KeyDates rows={upcoming(term, plan, today, next)} edit={term.state !== "closed" || !!next} />}
+          {term && scoresAsked && sheets.length > 0 && (
             <Card>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-semibold">Scores still missing</h2>

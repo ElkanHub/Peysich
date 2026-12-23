@@ -392,7 +392,7 @@ export const SECTIONS: Section[] = [
     items: [
       { id: "se-terms", title: "Set the academic year and terms", why: "Registers, fees and report cards all follow the current term.", who: A,
         where: "School settings → Academics → Academic calendar",
-        steps: ["Tap **Create year**. Three terms are made; fix the start and end dates.",
+        steps: ["Tap **Create year**. Three terms are made with holidays between them; fix the start and end dates.",
           "The current term follows today's date on its own."] },
       { id: "se-classes", title: "Set the classes you have", why: "Classes and subjects are created for you from the GES ladder.", who: A,
         where: "School settings → Academics → Classes",
@@ -462,7 +462,7 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    key: "terms", title: "Terms and the year", pages: ["/", "/settings", "/settings/promotion"],
+    key: "terms", title: "Terms and the year", pages: ["/", "/settings", "/settings/promotion", "/calendar/plan"],
     items: [
       { id: "tm-open", title: "Start a term", why: "Registers, scores and fees record into the open term. Nothing records until one is open.", who: A,
         where: "Home, the term strip at the top",
@@ -471,6 +471,13 @@ export const SECTIONS: Section[] = [
           "Check the first and last day under **School settings → Academic calendar** if the school's dates moved."],
         then: "The strip reads Week 1. Teachers can mark the register.",
         note: "Opening a term needs a live subscription. Reading never does." },
+      { id: "tm-plan", title: "Plan the term", why: "Home follows these dates: no registers in the mid-term break, scores asked for once exams start.", who: A,
+        where: "Calendar → Term plan",
+        steps: ["The dates are already suggested. Change what is different at your school and clear what you do not have.",
+          "Tap **Save these dates**.",
+          "Under **Tell parents**, tap **Write it** beside a date to open a message already written."],
+        then: "The dates are on everyone's calendar and Home counts down to the next one.",
+        note: "Teachers with unfinished sheets are reminded in the app and on Telegram two days before scores are due, and once the day after. It costs nothing." },
       { id: "tm-close", title: "Close a term", why: "Closing locks the term and moves it to Archives, exactly as it was.", who: A,
         where: "Home, the term strip, once the last day has passed",
         steps: ["Tap **Close Term N**.",
@@ -501,7 +508,8 @@ export const SECTIONS: Section[] = [
         where: "Your phone",
         steps: ["A term opens, closes or is reopened: every admin with a staff record gets a ping in the app, and on Telegram if linked.",
           "A term left open three weeks after its last day: one reminder.",
-          "Parents, teachers and students are never told about the calendar."] },
+          "Teachers get the term plan's reminders: exams coming, scores due, the mid-term break.",
+          "Parents and students are never messaged about dates by themselves. They see them on Home and the Calendar."] },
     ],
   },
   {

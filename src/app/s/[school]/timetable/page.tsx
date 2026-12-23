@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { requireModule, getTeacherScope } from "@/core/school-context";
 import { getStudentSelf, getParentChildren } from "@/core/portal";
@@ -365,7 +366,7 @@ export default async function Timetable({ params, searchParams }: {
 
   /* ═══ LEVEL VIEW (admin): whole section, one day ═══ */
   const section = (SECTIONS.includes(sp.sec as Section) ? sp.sec : "primary") as Section;
-  const todayIdx = new Date().getDay() - 1;
+  const todayIdx = new Date(schoolToday(school) + "T12:00:00Z").getUTCDay() - 1;
   const day = (DAYS.includes(sp.d as Day) ? sp.d : DAYS[todayIdx >= 0 && todayIdx < 5 ? todayIdx : 0]) as Day;
   const secClasses = visibleClasses.filter((c) => S.sectionOfClass(c) === section);
   const slots = S.slotsBySection(section);

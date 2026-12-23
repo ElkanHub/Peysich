@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Not allowed" }, { status: 403 });
 
   // current term, same derivation the app uses (date-based, isCurrent honored)
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
   const allTerms = await db.select({
     id: terms.id, name: terms.name, startsAt: terms.startsAt, endsAt: terms.endsAt,
     yearName: academicYears.name,

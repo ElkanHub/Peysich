@@ -1,5 +1,6 @@
 import { pgTable, text, timestamp, integer, boolean, date, jsonb, real, pgEnum, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { schools } from "./platform";
+import { terms } from "./sis";
 
 const sid = () => text("school_id").notNull().references(() => schools.id, { onDelete: "cascade" });
 
@@ -158,6 +159,16 @@ export const holidays = pgTable("holidays", {
   id: text("id").primaryKey(), schoolId: sid(),
   date: date("date").notNull(), name: text("name").notNull(),
 }, (t) => [uniqueIndex("holiday_unique").on(t.schoolId, t.date)]);
+
+/** The term plan (core/term-plan.ts): one row per key date of a term.
+ *  kind: pta | midterm | exams | scores_due | reports_due. A mid-term break's
+ *  weekdays count as no-school days everywhere, through getHolidayMap. */
+export const termDates = pgTable("term_dates", {
+  id: text("id").primaryKey(), schoolId: sid(),
+  termId: text("term_id").notNull().references(() => terms.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  startsOn: date("starts_on").notNull(), endsOn: date("ends_on").notNull(),
+}, (t) => [uniqueIndex("term_dates_unique").on(t.termId, t.kind), index("term_dates_school").on(t.schoolId)]);
 
 // ── homework ──
 export const assignments = pgTable("assignments", {

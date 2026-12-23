@@ -1,9 +1,11 @@
+import { getHolidayMap, isWeekend } from "@/core/calendar";
+import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, eq, sql, asc } from "drizzle-orm";
 import { db } from "@/db";
 import { classes, levels, students, subjects, attendanceRecords, staff } from "@/db/schema";
-import { requireModule, getTeacherScope } from "@/core/school-context";
+import { requireModule, getCurrentTerm, getTeacherScope } from "@/core/school-context";
 import { Card, PageHeader, Empty, Row, RowList, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import { remindClassTeacher, nudgesTodayByClass } from "./actions";
@@ -43,10 +45,25 @@ export default async function Attendance({ params }: { params: Promise<{ school:
   const { school, user } = await requireModule(slug, "attendance");
   // families come here for their own record — that lives in the record book
   if (user.role === "parent" || user.role === "student") redirect("/attendance/register");
-  const today = new Date().toISOString().slice(0, 10);
-  const dateLabel = new Date().toLocaleDateString("en-GB", {
-    weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Accra",
-  });
+  const today = schoolToday(school);
+  const dateLabel = new Date(today + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  // a day with no school has no registers to chase
+  const term = await getCurrentTerm(school.id);
+  const holiday = (await getHolidayMap(school.id)).get(today);
+  const off = holiday ? `${holiday}. No registers today.`
+    : isWeekend(today) ? "It is the weekend. No registers today."
+    : !term || term.state !== "open" || today < term.startsAt ? "School is not in session. No registers until the next term opens." : null;
+  if (off) {
+    return (
+      <div className="max-w-lg">
+        <PageHeader title="Attendance" sub={dateLabel} action={{ href: "/attendance/register", label: "Record book" }} />
+        <Card>
+          <p className="text-[22px] font-bold">No school today</p>
+          <p className="mt-1 text-[15px] text-muted-foreground">{off} Past days are in the record book.</p>
+        </Card>
+      </div>
+    );
+  }
   const isTeacher = user.role === "teacher";
   const scope = isTeacher ? await getTeacherScope(school.id, user.id) : null;
 

@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq, gte, lte, inArray } from "drizzle-orm";
 import { db } from "@/db";
@@ -146,7 +147,7 @@ export default async function RecordBook({ params, searchParams }: {
   const { school: slug } = await params;
   const { c, t } = await searchParams;
   const { school, user } = await requireModule(slug, "attendance");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
 
   const [allTerms, yrs, cls, holidayMap, current] = await Promise.all([
     db.select().from(terms).where(eq(terms.schoolId, school.id)),

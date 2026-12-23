@@ -1,7 +1,7 @@
 import { cache } from "react";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { holidays } from "@/db/schema";
+import { holidays, termDates } from "@/db/schema";
 
 /* The school-day rules the whole app follows: Monday–Friday only, minus the
  * holidays the school has marked. Attendance, the register book, the
@@ -12,9 +12,11 @@ export const isWeekend = (iso: string) => {
   return d === 0 || d === 6;
 };
 
-export const todayIso = () => new Date().toISOString().slice(0, 10);
+/** The real date. For "today" at a school use schoolToday (core/clock.ts):
+ *  a test school may be standing on a test date. */
+export const realToday = () => new Date().toISOString().slice(0, 10);
 
-const addDays = (iso: string, n: number) => {
+export const addIsoDays = (iso: string, n: number) => {
   const d = new Date(iso + "T12:00:00Z");
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
@@ -24,20 +26,27 @@ const addDays = (iso: string, n: number) => {
 export const mondayOf = (iso: string) => {
   const d = new Date(iso + "T12:00:00Z");
   const shift = (d.getUTCDay() + 6) % 7; // mon=0 … sun=6
-  return addDays(iso, -shift);
+  return addIsoDays(iso, -shift);
 };
 
-/** All holidays a school has marked, as date → name. Small table, cached
- *  per request. */
+/** Every weekday with no school, as date → name: the holidays marked on the
+ *  calendar and the mid-term breaks of the term plans. Cached per request. */
 export const getHolidayMap = cache(async (schoolId: string) => {
-  const rows = await db.select().from(holidays).where(eq(holidays.schoolId, schoolId));
-  return new Map(rows.map((h) => [h.date, h.name]));
+  const [rows, breaks] = await Promise.all([
+    db.select().from(holidays).where(eq(holidays.schoolId, schoolId)),
+    db.select().from(termDates).where(and(eq(termDates.schoolId, schoolId), eq(termDates.kind, "midterm"))),
+  ]);
+  const map = new Map<string, string>();
+  for (const b of breaks)
+    for (let d = b.startsOn, i = 0; d <= b.endsOn && i < 60; d = addIsoDays(d, 1), i++) if (!isWeekend(d)) map.set(d, "Mid-term break");
+  for (const h of rows) map.set(h.date, h.name); // a holiday's own name wins
+  return map;
 });
 
 /** Every school day (Mon–Fri, non-holiday) from start to end inclusive. */
 export function schoolDaysBetween(startIso: string, endIso: string, holidayMap?: Map<string, string>) {
   const days: string[] = [];
-  for (let d = startIso; d <= endIso && days.length < 500; d = addDays(d, 1))
+  for (let d = startIso; d <= endIso && days.length < 500; d = addIsoDays(d, 1))
     if (!isWeekend(d) && !holidayMap?.has(d)) days.push(d);
   return days;
 }
@@ -48,7 +57,7 @@ export function lastSchoolDay(iso: string, holidayMap?: Map<string, string>) {
   let d = iso;
   for (let i = 0; i < 30; i++) {
     if (!isWeekend(d) && !holidayMap?.has(d)) return d;
-    d = addDays(d, -1);
+    d = addIsoDays(d, -1);
   }
   return iso;
 }
@@ -58,13 +67,13 @@ export function lastSchoolDay(iso: string, holidayMap?: Map<string, string>) {
 export function termWeeks(term: { startsAt: string; endsAt: string }) {
   const first = mondayOf(term.startsAt);
   const weeks: { n: number; monday: string; days: string[] }[] = [];
-  for (let m = first, n = 1; m <= term.endsAt && n <= 60; m = addDays(m, 7), n++)
-    weeks.push({ n, monday: m, days: [0, 1, 2, 3, 4].map((i) => addDays(m, i)) });
+  for (let m = first, n = 1; m <= term.endsAt && n <= 60; m = addIsoDays(m, 7), n++)
+    weeks.push({ n, monday: m, days: [0, 1, 2, 3, 4].map((i) => addIsoDays(m, i)) });
   return weeks;
 }
 
 /** Where today falls in the term: null before it starts / after it ends. */
-export function weekOfTerm(term: { startsAt: string; endsAt: string }, iso = todayIso()) {
+export function weekOfTerm(term: { startsAt: string; endsAt: string }, iso: string) {
   const total = termWeeks(term).length;
   if (iso < term.startsAt || iso > term.endsAt) return { current: null, total };
   const diff = (Date.parse(mondayOf(iso)) - Date.parse(mondayOf(term.startsAt))) / 86400000;

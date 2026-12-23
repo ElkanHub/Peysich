@@ -1,4 +1,5 @@
 "use server";
+import { schoolToday } from "@/core/clock";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -9,9 +10,9 @@ import { withFlash } from "@/lib/flash";
 import { uid } from "@/lib/utils";
 
 /** "due Tuesday" inside the week, "due 7 Oct" beyond it. */
-function dueWord(iso: string) {
+function dueWord(iso: string, today: string) {
   const d = new Date(`${iso}T00:00:00`);
-  const days = Math.round((d.getTime() - new Date(new Date().toDateString()).getTime()) / 86400000);
+  const days = Math.round((d.getTime() - new Date(`${today}T00:00:00`).getTime()) / 86400000);
   return days >= 0 && days < 7
     ? d.toLocaleDateString("en-GB", { weekday: "long" })
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -55,10 +56,10 @@ export async function createHomework(slug: string, f: FormData) {
   const { notifyMany, sentSentence } = await import("@/messaging/notify");
   const r = await notifyMany(school, [...new Set(fam.map((f) => f.guardianId))].map((id) => ({
     to: { kind: "guardian" as const, id }, kind: "homework_set" as const,
-    vars: { class: className, title, due: dueWord(dueDate) }, url: "/homework",
+    vars: { class: className, title, due: dueWord(dueDate, schoolToday(school)) }, url: "/homework",
   })));
   revalidatePath(`/homework`);
-  redirect(withFlash(back, `Given to ${className} · due ${dueWord(dueDate)}. ${sentSentence(r)}`));
+  redirect(withFlash(back, `Given to ${className} · due ${dueWord(dueDate, schoolToday(school))}. ${sentSentence(r)}`));
 }
 
 /** School choice: track hand-ins? also record marks in-app? */

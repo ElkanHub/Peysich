@@ -1,4 +1,5 @@
 "use server";
+import { schoolToday } from "@/core/clock";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -25,7 +26,7 @@ export async function loanBook(slug: string, bookId: string, f: FormData) {
   if (!s) return;
   await db.insert(loans).values({
     id: uid(), schoolId: school.id, bookId, studentId: s.id,
-    loanedAt: new Date().toISOString().slice(0, 10),
+    loanedAt: schoolToday(school),
   });
   revalidatePath(`/library`);
   redirect(`/library?flash=saved`);
@@ -33,7 +34,7 @@ export async function loanBook(slug: string, bookId: string, f: FormData) {
 
 export async function returnLoan(slug: string, loanId: string) {
   const { school } = await requireModule(slug, "library", ["admin", "teacher"]);
-  await db.update(loans).set({ returnedAt: new Date().toISOString().slice(0, 10) })
+  await db.update(loans).set({ returnedAt: schoolToday(school) })
     .where(and(eq(loans.id, loanId), eq(loans.schoolId, school.id)));
   revalidatePath(`/library`);
   redirect(`/library?flash=saved`);

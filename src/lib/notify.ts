@@ -1,3 +1,4 @@
+import { normContact, outsideLimit } from "@/core/clock";
 import { db } from "@/db";
 import { outbox } from "@/db/schema";
 import { uid } from "./utils";
@@ -46,7 +47,10 @@ export async function sendSmsBatch(rows: Parameters<typeof sendSms>[0][]) {
 export async function sendEmailBlast(rows: {
   schoolId: string; to: string; schoolName: string; subject: string; body: string;
 }[]) {
+  const limits = new Map(await Promise.all([...new Set(rows.map((r) => r.schoolId))].map(async (id) => [id, await outsideLimit(id)] as const)));
   for (const r of rows) {
+    const limit = limits.get(r.schoolId); // a test school writes only to its own test addresses
+    if (limit && (limit.silent || !limit.allow.has(normContact(r.to)))) continue;
     const html = `
       <div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto">
         <h2 style="margin:0 0 4px">${r.schoolName}</h2>

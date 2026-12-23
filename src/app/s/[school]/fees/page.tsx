@@ -1,3 +1,4 @@
+import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq, sql, inArray, gte } from "drizzle-orm";
 import { db } from "@/db";
@@ -35,7 +36,7 @@ export default async function Fees({ params, searchParams }: {
   const term = await getViewingTerm(school.id, sp.t);
   const cfg = getFeesConfig(school.settings);
   if (!term) return <Empty state="welcome" title="No academic year yet" hint="Set up your year and terms in Settings first." />;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday(school);
 
   // ═══ parent: the fee stub — everything about their children's money ═══
   if (user.role === "parent") {

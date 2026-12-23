@@ -14,6 +14,7 @@
     "check:billing": "tsx src/core/billing.check.mts",
     "check:mnotify": "tsx src/messaging/providers/mnotify.check.mts",
     "check:money": "tsx src/core/money-scope.check.mts",
+    "check:plan": "tsx src/core/term-phase.check.mts",
     "check:terms": "tsx src/core/terms.check.mts",
     "check:books": "tsx src/lib/books.check.mts",
     "db:generate": "drizzle-kit generate",
