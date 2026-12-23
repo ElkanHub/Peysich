@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { outbox, schools, walletLedger } from "@/db/schema";
 import { requireConsole } from "@/core/console";
 import { lastMonths, monthLabel } from "@/core/finance";
-import { checkSmsCreditNow } from "@/messaging/actions";
+import { checkSmsCreditNow, sendTestSms } from "@/messaging/actions";
 import { coverage } from "@/messaging/provider-watch";
 import { getSettings } from "@/messaging/settings";
 import { getPrices, ghs, type Channel } from "@/messaging/wallet";
@@ -243,6 +243,18 @@ async function SmsCoverage() {
         <Stat label="Lasts" value={c.daysLeft == null ? "—" : `${c.daysLeft} days`} hint={`at ${c.perDay.toLocaleString()} SMS a day`} />
         <Stat label="Waiting for credit" value={c.waiting.toLocaleString()} tone={c.waiting ? "danger" : "default"} hint="send by themselves after a top-up" />
       </div>
+      {c.configured && (
+        <form action={sendTestSms} className="mt-4 flex flex-wrap items-end gap-2 rounded-lg bg-muted/60 p-3">
+          <label className="min-w-[200px] flex-1 text-[13px] text-muted-foreground">
+            Send a test SMS to
+            <input name="to" type="tel" inputMode="tel" required placeholder="0241234567" className={inputCls + " mt-1 h-10"} />
+          </label>
+          <button className={btnGhostCls + " h-10"}>Send test SMS</button>
+          <p className="w-full text-[12.5px] text-muted-foreground">
+            Goes straight through mNotify from sender <b>{process.env.MNOTIFY_SENDER_ID}</b>, paid by SchoolSpec. The answer from mNotify shows here.
+          </p>
+        </form>
+      )}
       {top.length > 0 && (
         <div className="mt-4">
           <DataTable head={["School", "Balance", "SMS left", "SMS sent, 30 days"]}>
