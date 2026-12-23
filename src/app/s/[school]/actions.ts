@@ -3,6 +3,7 @@ import { schoolToday } from "@/core/clock";
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { withFlash } from "@/lib/flash";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -18,22 +19,28 @@ import { uid } from "@/lib/utils";
 // ── Academic setup ──
 export async function createYear(slug: string, f: FormData) {
   const { school } = await requireSchool(slug, ["admin"]);
-  const yearId = uid();
-  await db.insert(academicYears).values({
-    id: yearId, schoolId: school.id, name: String(f.get("name")),
-    startsAt: String(f.get("startsAt")), endsAt: String(f.get("endsAt")), isCurrent: true,
-  });
-  await db.update(academicYears).set({ isCurrent: false })
-    .where(and(eq(academicYears.schoolId, school.id), sql`${academicYears.id} != ${yearId}`));
-  // three terms with a holiday between them, editable
-  // the term whose dates contain today opens at once; the rest wait their turn
-  const today = schoolToday(school);
   const { splitYear } = await import("@/core/term-phase");
-  const rows = splitYear(String(f.get("startsAt")), String(f.get("endsAt"))).map((x) => ({ id: uid(), schoolId: school.id, yearId, ...x }));
-  const live = rows.find((r) => r.startsAt <= today && today <= r.endsAt);
-  await db.insert(terms).values(rows.map((r) => ({
-    ...r, isCurrent: r === (live ?? rows[0]), openedAt: r === live ? new Date() : null,
-  })));
+  const { datesProblem } = await import("@/core/year");
+  const { listTerms } = await import("@/core/terms");
+  const name = String(f.get("name") ?? "").trim(), startsAt = String(f.get("startsAt") ?? ""), endsAt = String(f.get("endsAt") ?? "");
+  const all = await listTerms(school.id);
+  const whole = datesProblem([{ name, startsAt, endsAt }], all.map((t) => ({ name: `${t.name} ${t.year.name}`, startsAt: t.startsAt, endsAt: t.endsAt })));
+  if (whole) redirect(withFlash("/settings", whole, { error: true }));
+  if (all.some((t) => t.year.name === name)) redirect(withFlash("/settings", `${name} already exists.`, { error: true }));
+  const yearId = uid();
+  // the running year stays the current one until its last term is closed:
+  // new admissions go into the year the school is in, not the one being planned
+  const running = all.some((t) => t.state === "open" || t.state === "ended" || (t.state === "upcoming" && t.year.isCurrent));
+  const today = schoolToday(school);
+  // three terms with a holiday between them, editable; the one whose dates
+  // contain today opens at once, the rest wait their turn
+  const rows = splitYear(startsAt, endsAt).map((x) => ({ id: uid(), schoolId: school.id, yearId, ...x }));
+  const live = running ? undefined : rows.find((r) => r.startsAt <= today && today <= r.endsAt);
+  await db.transaction(async (tx) => {
+    if (!running) await tx.update(academicYears).set({ isCurrent: false }).where(eq(academicYears.schoolId, school.id));
+    await tx.insert(academicYears).values({ id: yearId, schoolId: school.id, name, startsAt, endsAt, isCurrent: !running });
+    await tx.insert(terms).values(rows.map((r) => ({ ...r, isCurrent: !running && r === (live ?? rows[0]), openedAt: r === live ? new Date() : null })));
+  });
   revalidatePath(`/settings`);
 }
 
@@ -174,40 +181,4 @@ export async function importStudents(slug: string, _: unknown, f: FormData) {
   }
   revalidatePath(`/students`);
   return { ok: true, imported: ok, errors };
-}
-
-/** Year-end promotion: move every active student up one level (doc 10 flow D). */
-export async function promoteAll(slug: string, f: FormData) {
-  const { school } = await requireSchool(slug, ["admin"]);
-  const newYearName = String(f.get("yearName"));
-  const lv = await db.select().from(levels).where(eq(levels.schoolId, school.id))
-    .orderBy(levels.sortOrder);
-  const cls = await db.select().from(classes).where(eq(classes.schoolId, school.id));
-  const nextLevel = new Map<string, string>();
-  for (let i = 0; i < lv.length - 1; i++) nextLevel.set(lv[i].id, lv[i + 1].id);
-  const yearId = uid();
-  await db.update(academicYears).set({ isCurrent: false }).where(eq(academicYears.schoolId, school.id));
-  const y = new Date().getFullYear();
-  await db.insert(academicYears).values({
-    id: yearId, schoolId: school.id, name: newYearName || `${y}/${y + 1}`,
-    startsAt: `${y}-09-01`, endsAt: `${y + 1}-07-31`, isCurrent: true,
-  });
-  const firstClassOf = (levelId: string) => cls.find((c) => c.levelId === levelId)?.id;
-  const all = await db.select().from(students)
-    .where(and(eq(students.schoolId, school.id), eq(students.status, "active")));
-  for (const s of all) {
-    const cur = cls.find((c) => c.id === s.classId);
-    const nl = cur ? nextLevel.get(cur.levelId) : undefined;
-    if (!nl) { // top level → graduate
-      await db.update(students).set({ status: "alumni" }).where(eq(students.id, s.id));
-      continue;
-    }
-    const target = firstClassOf(nl);
-    if (!target) continue;
-    await db.update(students).set({ classId: target }).where(eq(students.id, s.id));
-    await db.insert(enrollments).values({
-      id: uid(), schoolId: school.id, studentId: s.id, yearId, classId: target, status: "promoted",
-    }).onConflictDoNothing();
-  }
-  revalidatePath(`/`);
 }

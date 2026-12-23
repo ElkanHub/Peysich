@@ -1,5 +1,5 @@
 import { schoolTodayById } from "./clock";
-import { and, eq, sql, inArray, isNull } from "drizzle-orm";
+import { and, eq, gte, sql, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { classes, students, staff, assignments, submissions, feeInvoices } from "@/db/schema";
 import { getCurrentTerm, getTeacherScope } from "./school-context";
@@ -61,7 +61,7 @@ export async function getNavBadges(
         ? db.select({ n: sql<number>`count(distinct ${assignments.id})` }).from(assignments)
             .innerJoin(submissions, and(
               eq(submissions.assignmentId, assignments.id), isNull(submissions.mark)))
-            .where(and(eq(assignments.schoolId, schoolId), inArray(assignments.classId, myClasses)))
+            .where(and(eq(assignments.schoolId, schoolId), inArray(assignments.classId, myClasses), gte(assignments.dueDate, t0?.startsAt ?? "9999-12-31")))
         : [{ n: 0 }],
     ]);
     badges["/attendance"] = registerDay ? Number(unmarked.n) : 0;

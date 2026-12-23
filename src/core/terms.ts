@@ -121,6 +121,10 @@ export async function openTerm(schoolId: string, termId: string, by: string) {
   if (t.state !== "upcoming") throw new Error(`${t.name} is already ${t.state}.`);
   const open = all.find((x) => x.state === "open" || x.state === "ended");
   if (open) throw new Error(`Close ${open.name} first — one term at a time.`);
+  // a new year must not open with last year's classes in it
+  const { yearEndOf } = await import("./year-end");
+  const end = await yearEndOf(schoolId);
+  if (end.ok && end.next?.id === t.yearId) throw new Error(`Move the children up first: End of year, under School settings.`);
   await db.update(terms).set({ openedAt: new Date(), isCurrent: true }).where(eq(terms.id, termId));
   await db.update(terms).set({ isCurrent: false }).where(and(eq(terms.schoolId, schoolId), sql`${terms.id} != ${termId}`));
   await db.update(academicYears).set({ isCurrent: false }).where(eq(academicYears.schoolId, schoolId));
@@ -282,4 +286,11 @@ export async function deleteAfter(s: { id: string; trialEndsAt: Date | null }) {
 export async function unclosedTerms(schoolId: string) {
   const today = await schoolTodayById(schoolId);
   return (await listTerms(schoolId)).filter((t) => t.state === "ended" && today > addDays(t.endsAt, CORRECTION_DAYS));
+}
+
+/** What the term picker offers: every term that has started, newest first
+ *  (and the one being looked at, whatever its state). */
+export async function pickerTerms(schoolId: string, active?: string) {
+  return (await listTerms(schoolId)).filter((t) => t.state !== "upcoming" || t.id === active)
+    .map((t) => ({ id: t.id, name: t.name, year: t.year.name, state: t.state }));
 }

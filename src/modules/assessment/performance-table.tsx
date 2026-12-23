@@ -61,7 +61,22 @@ export async function PerformanceTable({ schoolId, studentId, classId, termId, p
     return <p className="text-sm text-muted-foreground">Nothing released yet.</p>;
 
   return (
-    <div className="overflow-x-auto">
+    <>
+    <ul className="divide-y divide-border md:hidden" data-nums="">
+      {rows.map((r) => (
+        <li key={r.name} className="py-2.5">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="text-[15px] font-semibold">{r.name}</span>
+            <span className="shrink-0 text-[16px] font-bold">{r.total ?? <span className="text-[13px] font-normal text-muted-foreground">not complete</span>}{r.band && <span className="ml-2 text-[13px] font-medium text-muted-foreground">grade {r.band.grade}</span>}</span>
+          </span>
+          <span className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] text-muted-foreground">
+            {r.cells.map((c, j) => <span key={j}>{comps[j].name} <b className="font-semibold text-foreground">{c?.display ?? "·"}</b>/{comps[j].weight}</span>)}
+          </span>
+        </li>
+      ))}
+      {rows.length === 0 && <li className="py-2 text-muted-foreground">No marks recorded yet.</li>}
+    </ul>
+    <div className="overflow-x-auto max-md:hidden">
       <table className="w-full text-[14px]" data-nums="">
         <thead>
           <tr className="border-b border-border text-left text-[12.5px] uppercase tracking-wide text-muted-foreground">
@@ -99,5 +114,6 @@ export async function PerformanceTable({ schoolId, studentId, classId, termId, p
         </tbody>
       </table>
     </div>
+    </>
   );
 }

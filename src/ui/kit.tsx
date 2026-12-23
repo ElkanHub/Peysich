@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TableSearch } from "./table-search";
 import { PhoneBack } from "./phone-back";
+import { SoftLink } from "./soft-link";
 
 /* Assembly UI kit — one slight curve for actions and structure alike (the
    radius scale lives in globals.css; rounded-full on a padded control resolves to it),
@@ -37,14 +38,17 @@ export function Field({ label, children, required, optional }: {
 
 /** Page header: title left, ONE primary action top-right. Always. On a
  *  phone a back chevron leads the title (the breadcrumb trail is desktop-only). */
-export function PageHeader({ title, sub, action }: {
+export function PageHeader({ title, sub, action, back }: {
+  /** where this screen sits inside another one: the phone's chevron goes there, a desktop reads the words */
+  back?: { href: string; label: string };
   title: string; sub?: string; action?: { href: string; label: string } | React.ReactNode;
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3 lg:mb-6">
       <div className="flex min-w-0 items-start">
-        <PhoneBack />
+        <PhoneBack to={back?.href} />
         <div className="min-w-0">
+          {back && <SoftLink href={back.href} className="mb-0.5 inline-flex items-center text-[14px] font-medium text-primary max-lg:hidden">← {back.label}</SoftLink>}
           <h1 className="text-[22px] font-bold leading-tight tracking-[-0.028em]">{title}</h1>
           {sub && <p className="mt-1 text-[14px] text-muted-foreground">{sub}</p>}
         </div>
@@ -127,14 +131,14 @@ export function Tabs({ tabs, active }: {
     <div className={cn("mb-5 flex gap-1 overflow-x-auto border-b border-border",
       seg && "max-md:rounded-lg max-md:border-0 max-md:bg-muted max-md:p-1 max-md:gap-0.5")}>
       {tabs.map((t) => (
-        <Link key={t.key} href={t.href}
+        <SoftLink key={t.key} href={t.href}
           className={cn("whitespace-nowrap border-b-2 px-3.5 py-2 text-[14px] font-medium transition-colors",
             seg && "max-md:flex-1 max-md:truncate max-md:rounded-md max-md:border-0 max-md:px-2 max-md:text-center",
             active === t.key
               ? cn("border-primary text-primary", seg && "max-md:bg-card max-md:text-foreground max-md:shadow-[var(--shadow-sm)]")
               : "border-transparent text-muted-foreground hover:text-foreground")}>
           {t.label}
-        </Link>
+        </SoftLink>
       ))}
     </div>
   );

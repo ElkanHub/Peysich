@@ -124,6 +124,8 @@ export type Facts = {
   reportsOut: number;
   /** the next term already has its plan */
   nextPlanned?: boolean;
+  /** every term of the year is closed and the children have not moved up */
+  yearToClose?: boolean;
 };
 export type Need = { key: string; what: string; why: string; go: string; href: string };
 
@@ -153,8 +155,8 @@ export function needsToday(term: TermLike | null, plan: PlanDate[], today: strin
 
   if (phase === "upcoming") { planIt(); return out; }
   if (phase === "closed") {
+    if (f.yearToClose || !next) add("year", "Move the children up", "Every term of the year is closed. Move the classes up before the new year starts.", "Close the year", "/settings/promotion");
     if (next && !f.nextPlanned) add("next", `${next.name} starts ${fmtKey(next.startsAt)}`, "It opens by itself that morning. Set its dates and fees before then.", "Plan it", "/calendar/plan");
-    else if (!next) add("year", "Set up the next school year", "Every term is closed. Move the classes up and give next year's dates.", "Close the year", "/settings/promotion");
     return out;
   }
   if (phase === "ended" || phase === "overdue") {

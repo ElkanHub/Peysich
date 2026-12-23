@@ -66,11 +66,11 @@ export function SkillsGrid({ slug, classId, domains, roster, initial, scale, clo
       {closed && (
         <p className="mb-4 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">This term is closed — ratings can no longer change.</p>
       )}
-      <div className="overflow-x-auto rounded-lg bg-card shadow-[var(--shadow-md)]">
+      <div className="relative overflow-x-auto rounded-lg bg-card shadow-[var(--shadow-md)]">
         <table className="w-full text-[14px]">
           <thead>
             <tr className="border-b border-border bg-muted/50 text-left text-[13px] text-muted-foreground">
-              <th className="px-3 py-2">Child</th>
+              <th className="sticky left-0 z-10 bg-card px-3 py-2">Child</th>
               {domains.map((d) => <th key={d.id} className="px-2 py-2 text-center">{d.name}</th>)}
               <th className="px-2 py-2"><span className="sr-only">Saved</span></th>
             </tr>
@@ -80,7 +80,7 @@ export function SkillsGrid({ slug, classId, domains, roster, initial, scale, clo
               const st = rowStatus[r.id];
               return (
                 <tr key={r.id} className="border-b border-border last:border-0">
-                  <td className="px-3 py-1.5 font-medium">{r.lastName}, {r.firstName}</td>
+                  <td className="sticky left-0 z-10 max-w-36 bg-card px-3 py-1.5 font-medium">{r.lastName}, {r.firstName}</td>
                   {domains.map((d) => {
                     const k = `${r.id}:${d.id}`;
                     const v = cells[k] ?? "";

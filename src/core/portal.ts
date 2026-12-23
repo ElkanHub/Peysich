@@ -20,7 +20,7 @@ export async function getParentChildren(schoolId: string, userId: string, termId
   if (!links.length) return [];
   const kids = await db.select({
     id: students.id, firstName: students.firstName, lastName: students.lastName,
-    className: classes.name, classId: students.classId, photoKey: students.photoUrl,
+    className: classes.name, classId: students.classId, photoKey: students.photoUrl, status: students.status,
   }).from(students).leftJoin(classes, eq(students.classId, classes.id))
     .where(inArray(students.id, [...new Set(links.map((l) => l.studentId))]));
 

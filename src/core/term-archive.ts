@@ -1,3 +1,4 @@
+import { classesDuring } from "./placement";
 import { getPlan } from "./term-plan";
 import { PLAN_WORDS } from "./term-phase";
 import { and, eq, gte, lte, inArray, sql } from "drizzle-orm";
@@ -5,7 +6,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
   terms, termArchives, students, classes, subjects, staff, levels, guardians, studentGuardians, enrollments,
-  attendanceRecords, componentScores, scoreSheets, scorePublications, assessmentComponents, skillRatings, skillDomains,
+  attendanceRecords, componentScores, scoreSheets, assessmentComponents, skillRatings, skillDomains,
   reportCards, feeItems, feeTypes, feeInvoices, feePayments, feeAdjustments, studentScholarships, scholarships, ledgerEntries,
   messages, announcements, announcementAcks, outbox, assignments, submissions, lessons, timetableEntries, periodSlots,
   events, holidays, applicants, teachingAssignments, leaveRequests, loans, books, routes, routeStudents, inventoryItems,
@@ -31,10 +32,11 @@ export const STAFF_SECTIONS = new Set(["roll", "registers", "scores", "skills", 
 
 const day = (d: Date | string | null | undefined) => d ? (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10) : "";
 const stamp = (d: Date | null | undefined) => d ? d.toISOString().slice(0, 16).replace("T", " ") : "";
+const short = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const ghs = (p: number | null | undefined) => p == null ? "" : (p / 100).toFixed(2);
 
 /** Everything a term's rows need a name for, loaded once. */
-async function names(schoolId: string) {
+async function names(schoolId: string, term: Term) {
   const [st, cl, su, sf, lv, gs, sg, ft, sd, ac, sc, bk, rt, ps] = await Promise.all([
     db.select().from(students).where(eq(students.schoolId, schoolId)),
     db.select().from(classes).where(eq(classes.schoolId, schoolId)),
@@ -53,6 +55,9 @@ async function names(schoolId: string) {
   ]);
   const by = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]));
   const S = by(st), C = by(cl), G = by(gs);
+  // one lookup per kind of name, made once: these run for every row of the term
+  const SU = by(su), SF = by(sf), LV = by(lv), FT = by(ft), SD = by(sd), AC = by(ac), SC = by(sc), BK = by(bk), RT = by(rt), PS = by(ps);
+  const at = await classesDuring(schoolId, st.map((x) => x.id), term);
   const primary = new Map<string, string>();
   for (const r of sg) {
     const g = G.get(r.student_guardians.guardianId);
@@ -60,22 +65,24 @@ async function names(schoolId: string) {
       primary.set(r.student_guardians.studentId, `${g.name} · ${g.phone}`);
   }
   return {
-    students: st, classes: cl, staffRows: sf,
+    students: st, classes: cl, staffRows: sf, tests: [...ac].sort((a, b) => Number(a.isExam) - Number(b.isExam) || a.sortOrder - b.sortOrder),
     student: (id: string | null | undefined) => { const s = id ? S.get(id) : null; return s ? `${s.lastName}, ${s.firstName}` : ""; },
     adm: (id: string | null | undefined) => (id && S.get(id)?.admissionNo) || "",
     classOf: (id: string | null | undefined) => (id && C.get(id)?.name) || "",
-    classOfStudent: (id: string | null | undefined) => { const s = id ? S.get(id) : null; return s?.classId ? C.get(s.classId)?.name ?? "" : ""; },
-    subject: (id: string | null | undefined) => (id && by(su).get(id)?.name) || "",
-    staff: (id: string | null | undefined) => (id && by(sf).get(id)?.name) || "",
-    level: (id: string | null | undefined) => (id && by(lv).get(id)?.name) || "",
+    /** where each child sat in the term being archived */
+    at,
+    classOfStudent: (id: string | null | undefined) => (id && C.get(at.get(id) ?? "")?.name) || "",
+    subject: (id: string | null | undefined) => (id && SU.get(id)?.name) || "",
+    staff: (id: string | null | undefined) => (id && SF.get(id)?.name) || "",
+    level: (id: string | null | undefined) => (id && LV.get(id)?.name) || "",
     guardian: (sid: string) => primary.get(sid) ?? "",
-    feeType: (id: string | null | undefined) => (id && by(ft).get(id)?.name) || "",
-    domain: (id: string) => by(sd).get(id)?.name ?? "",
-    component: (id: string) => by(ac).get(id)?.name ?? "",
-    scholarship: (id: string) => by(sc).get(id)?.name ?? "",
-    book: (id: string) => by(bk).get(id)?.title ?? "",
-    route: (id: string) => by(rt).get(id)?.name ?? "",
-    slot: (id: string) => by(ps).get(id)?.name ?? "",
+    feeType: (id: string | null | undefined) => (id && FT.get(id)?.name) || "",
+    domain: (id: string) => SD.get(id)?.name ?? "",
+    component: (id: string) => AC.get(id)?.name ?? "",
+    scholarship: (id: string) => SC.get(id)?.name ?? "",
+    book: (id: string) => BK.get(id)?.title ?? "",
+    route: (id: string) => RT.get(id)?.name ?? "",
+    slot: (id: string) => PS.get(id)?.name ?? "",
   };
 }
 type N = Awaited<ReturnType<typeof names>>;
@@ -91,11 +98,12 @@ const COLLECTORS: Record<string, (sid: string, t: Term, n: N) => Promise<Section
   async roll(sid, t, n) {
     const enr = await db.select().from(enrollments).where(and(eq(enrollments.schoolId, sid), eq(enrollments.yearId, t.yearId)));
     const enrolled = new Map(enr.map((e) => [e.studentId, e]));
+    // the roll of THAT year: not the children who left before it or came after
     const rows = n.students
-      .filter((s) => s.status !== "draft" && !s.deletedAt)
+      .filter((s) => s.status !== "draft" && !s.deletedAt && (enrolled.has(s.id) || n.at.has(s.id)))
       .map((s) => {
         const e = enrolled.get(s.id);
-        const classId = e?.classId ?? s.classId;
+        const classId = e?.classId ?? n.at.get(s.id);
         return { adm: s.admissionNo, student: `${s.lastName}, ${s.firstName}`, class: n.classOf(classId), status: e?.status ?? s.status,
           guardian: n.guardian(s.id), _link: `/students/${s.id}`, _classId: classId ?? undefined };
       })
@@ -103,35 +111,47 @@ const COLLECTORS: Record<string, (sid: string, t: Term, n: N) => Promise<Section
     return { key: "roll", title: "Class roll", columns: [["adm", "Admission no."], ["student", "Student"], ["class", "Class"], ["status", "Status"], ["guardian", "Parent"]], rows };
   },
 
+  // one line a child: the days that were not "present" are named, so nothing is
+  // lost, and four years of registers stay a few hundred lines a term
   async registers(sid, t, n) {
-    const rs = await db.select().from(attendanceRecords).where(and(eq(attendanceRecords.schoolId, sid), eq(attendanceRecords.termId, t.id)));
-    const rows = rs.map((r) => ({ date: r.date, class: n.classOf(r.classId), student: n.student(r.studentId), status: r.status,
-      by: n.staff(r.markedBy) || r.markedBy, _link: `/students/${r.studentId}`, _classId: r.classId }))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.class.localeCompare(b.class) || a.student.localeCompare(b.student));
-    return { key: "registers", title: "Registers", columns: [["date", "Day"], ["class", "Class"], ["student", "Student"], ["status", "Marked"], ["by", "By"]], rows };
+    const rs = await db.select({ s: attendanceRecords.studentId, d: attendanceRecords.date, st: attendanceRecords.status, c: attendanceRecords.classId })
+      .from(attendanceRecords).where(and(eq(attendanceRecords.schoolId, sid), eq(attendanceRecords.termId, t.id))).orderBy(attendanceRecords.date);
+    const by = new Map<string, { c: string; n: number; absent: string[]; late: string[] }>();
+    for (const r of rs) {
+      const x = by.get(r.s) ?? { c: r.c, n: 0, absent: [], late: [] };
+      x.n++; x.c = r.c;
+      if (r.st === "absent") x.absent.push(short(r.d)); else if (r.st === "late") x.late.push(short(r.d));
+      by.set(r.s, x);
+    }
+    const rows = [...by].map(([s, x]) => ({ class: n.classOf(x.c), student: n.student(s), days: x.n, present: x.n - x.absent.length, rate: `${Math.round(((x.n - x.absent.length) / x.n) * 100)}%`,
+      absent: x.absent.join(", "), late: x.late.join(", "), _classId: x.c, _link: `/attendance/register?c=${x.c}&t=${t.id}&s=${s}` }))
+      .sort((a, b) => a.class.localeCompare(b.class) || a.student.localeCompare(b.student));
+    return { key: "registers", title: "Attendance", columns: [["student", "Student"], ["class", "Class"], ["days", "Days marked"], ["present", "In school"], ["rate", "Rate"], ["absent", "Days absent"], ["late", "Days late"]], rows };
   },
 
+  // one line a child and subject, a column a test
   async scores(sid, t, n) {
-    const [cs, sheets, pubs] = await Promise.all([
+    const [cs, sheets] = await Promise.all([
       db.select().from(componentScores).where(and(eq(componentScores.schoolId, sid), eq(componentScores.termId, t.id))),
       db.select().from(scoreSheets).where(and(eq(scoreSheets.schoolId, sid), eq(scoreSheets.termId, t.id))),
-      db.select().from(scorePublications).where(and(eq(scorePublications.schoolId, sid), eq(scorePublications.termId, t.id))),
     ]);
-    const outOf = new Map(sheets.map((s) => [`${s.classId}:${s.subjectId}:${s.componentId}`, s]));
-    const published = new Set(pubs.map((p) => p.componentId));
-    const rows = cs.map((c) => {
-      const sh = outOf.get(`${c.classId}:${c.subjectId}:${c.componentId}`);
-      return { class: n.classOf(c.classId), subject: n.subject(c.subjectId), test: n.component(c.componentId), student: n.student(c.studentId),
-        mark: c.absent ? "absent" : c.raw, outOf: sh?.outOf ?? "", locked: sh?.submitted ? "yes" : "", sent: published.has(c.componentId) ? "yes" : "",
-        _classId: c.classId, _link: `/students/${c.studentId}/performance/${t.id}` };
-    }).sort((a, b) => a.class.localeCompare(b.class) || a.subject.localeCompare(b.subject) || a.student.localeCompare(b.student));
-    return { key: "scores", title: "Scores", columns: [["class", "Class"], ["subject", "Subject"], ["test", "Test"], ["student", "Student"], ["mark", "Mark"], ["outOf", "Out of"], ["locked", "Locked"], ["sent", "Sent to parents"]], rows };
+    const outOf = new Map(sheets.map((s) => [`${s.classId}:${s.subjectId}:${s.componentId}`, s.outOf]));
+    const tests = [...new Set(n.tests.filter((c) => cs.some((x) => x.componentId === c.id)).map((c) => c.name))];
+    const by = new Map<string, ArchiveRow>();
+    for (const c of cs) {
+      const k = `${c.studentId}:${c.subjectId}`;
+      const row = by.get(k) ?? { student: n.student(c.studentId), class: n.classOf(c.classId), subject: n.subject(c.subjectId), _classId: c.classId, _link: `/students/${c.studentId}/performance/${t.id}` };
+      row[`t${tests.indexOf(n.component(c.componentId))}`] = c.absent ? "absent" : `${c.raw}/${outOf.get(`${c.classId}:${c.subjectId}:${c.componentId}`) ?? 100}`;
+      by.set(k, row);
+    }
+    const rows = [...by.values()].sort((a, b) => String(a.class).localeCompare(String(b.class)) || String(a.student).localeCompare(String(b.student)) || String(a.subject).localeCompare(String(b.subject)));
+    return { key: "scores", title: "Scores", columns: [["student", "Student"], ["class", "Class"], ["subject", "Subject"], ...tests.map((x, i): [string, string] => [`t${i}`, x])], rows };
   },
 
   async skills(sid, t, n) {
     const rs = await db.select().from(skillRatings).where(and(eq(skillRatings.schoolId, sid), eq(skillRatings.termId, t.id)));
     const rows = rs.map((r) => ({ class: n.classOfStudent(r.studentId), student: n.student(r.studentId), skill: n.domain(r.domainId), rating: r.rating,
-      by: n.staff(r.ratedBy) || "", _classId: n.students.find((s) => s.id === r.studentId)?.classId ?? undefined }))
+      by: n.staff(r.ratedBy) || "", _classId: n.at.get(r.studentId) }))
       .sort((a, b) => a.class.localeCompare(b.class) || a.student.localeCompare(b.student));
     return { key: "skills", title: "Preschool skills", columns: [["class", "Class"], ["student", "Student"], ["skill", "Skill"], ["rating", "Rating"], ["by", "Rated by"]], rows };
   },
@@ -142,7 +162,7 @@ const COLLECTORS: Record<string, (sid: string, t: Term, n: N) => Promise<Section
       const d = r.data as { className?: string; attendance?: { present?: number; total?: number }; overall?: { average?: number; position?: string | number } } | null;
       return { student: n.student(r.studentId), class: d?.className ?? n.classOfStudent(r.studentId), sent: r.published ? stamp(r.publishedAt) : "draft",
         attendance: d?.attendance?.total ? `${d.attendance.present ?? 0}/${d.attendance.total}` : "",
-        _link: `/students/${r.studentId}/report/${t.id}`, _classId: n.students.find((s) => s.id === r.studentId)?.classId ?? undefined };
+        _link: `/students/${r.studentId}/report/${t.id}`, _classId: n.at.get(r.studentId) };
     }).sort((a, b) => a.class.localeCompare(b.class) || a.student.localeCompare(b.student));
     return { key: "reports", title: "Report cards", columns: [["student", "Student"], ["class", "Class"], ["sent", "Sent to parents"], ["attendance", "Attendance"]], rows };
   },
@@ -311,7 +331,7 @@ export const SECTION_ORDER = Object.keys(COLLECTORS);
 export async function buildTermArchive(schoolId: string, termId: string) {
   const [t] = await db.select().from(terms).where(and(eq(terms.id, termId), eq(terms.schoolId, schoolId)));
   if (!t) throw new Error("No such term.");
-  const n = await names(schoolId);
+  const n = await names(schoolId, t);
   const built: Section[] = [];
   for (const [key, collect] of Object.entries(COLLECTORS)) {
     try { built.push(await collect(schoolId, t, n)); }
@@ -320,20 +340,54 @@ export async function buildTermArchive(schoolId: string, termId: string) {
       built.push({ key, title: key, columns: [["note", "Note"]], rows: [{ note: `Could not collect: ${(e as Error).message}` }] });
     }
   }
-  await db.delete(termArchives).where(eq(termArchives.termId, termId));
-  await db.insert(termArchives).values(built.map((s) => ({
-    id: uid(), schoolId, termId, section: s.key, title: s.title, count: s.rows.length, columns: s.columns, rows: s.rows,
-  })));
+  await db.transaction(async (tx) => {
+    await tx.delete(termArchives).where(eq(termArchives.termId, termId));
+    await tx.insert(termArchives).values(built.map((s) => ({
+      id: uid(), schoolId, termId, section: s.key, title: s.title, count: s.rows.length, columns: s.columns, rows: s.rows,
+    })));
+  });
   return built.length;
 }
 
-/** The snapshot of a closed term; built on first sight for terms closed
- *  before snapshots existed (closed by the migration). */
+/** Built on first sight for terms closed before snapshots existed. */
+async function ensureArchive(schoolId: string, termId: string) {
+  const [one] = await db.select({ id: termArchives.id }).from(termArchives).where(and(eq(termArchives.schoolId, schoolId), eq(termArchives.termId, termId))).limit(1);
+  if (!one) return void await buildTermArchive(schoolId, termId);
+  // snapshots from before a register was one line a child: written again, once,
+  // from the same records, with each child in the class they sat in then
+  const [old] = await db.select({ id: termArchives.id }).from(termArchives)
+    .where(and(eq(termArchives.termId, termId), eq(termArchives.section, "registers"), sql`${termArchives.columns}->0->>0 = 'date'`)).limit(1);
+  if (old) await buildTermArchive(schoolId, termId);
+}
+const mine = (classIds: Set<string> | null | undefined) => classIds
+  ? sql`(e.r->>'_classId' is null or e.r->>'_classId' in ${[...classIds, ""]})` : sql`true`;
+
+/** What a closed term holds, without fetching any of it: each section and how
+ *  much is in it (for a teacher, how much is about their classes). */
+export async function archiveIndex(schoolId: string, termId: string, classIds?: Set<string> | null) {
+  await ensureArchive(schoolId, termId);
+  const rows = await db.select({ section: termArchives.section, title: termArchives.title, columns: termArchives.columns, builtAt: termArchives.builtAt,
+    count: classIds ? sql<number>`(select count(*) from jsonb_array_elements(${termArchives.rows}) e(r) where ${mine(classIds)})` : termArchives.count })
+    .from(termArchives).where(and(eq(termArchives.schoolId, schoolId), eq(termArchives.termId, termId)));
+  return rows.map((r) => ({ ...r, count: Number(r.count) })).sort((a, b) => SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section));
+}
+
+/** One page of one section, searched and cut inside the database: a term of a
+ *  thousand children is several megabytes, a page is a few kilobytes. */
+export async function archivePage(schoolId: string, termId: string, section: string, o: { q?: string; page: number; per: number; classIds?: Set<string> | null }) {
+  const like = o.q?.trim() ? `%${o.q.trim().replace(/[%_\\]/g, "\\$&")}%` : null;
+  const res = await db.execute<{ r: ArchiveRow; n: string }>(sql`
+    select e.r, count(*) over () as n from ${termArchives} a, jsonb_array_elements(a.rows) with ordinality e(r, o)
+    where a.school_id = ${schoolId} and a.term_id = ${termId} and a.section = ${section} and ${mine(o.classIds)}
+      ${like ? sql`and exists (select 1 from jsonb_each_text(e.r) kv where left(kv.key, 1) <> '_' and kv.value ilike ${like})` : sql``}
+    order by e.o limit ${o.per} offset ${(o.page - 1) * o.per}`);
+  const rows = [...res];
+  return { rows: rows.map((x) => x.r), total: Number(rows[0]?.n ?? 0) };
+}
+
+/** Every section with every row: only for the spreadsheet export. */
 export async function getTermArchive(schoolId: string, termId: string) {
-  let rows = await db.select().from(termArchives).where(and(eq(termArchives.schoolId, schoolId), eq(termArchives.termId, termId)));
-  if (!rows.length) {
-    await buildTermArchive(schoolId, termId);
-    rows = await db.select().from(termArchives).where(and(eq(termArchives.schoolId, schoolId), eq(termArchives.termId, termId)));
-  }
+  await ensureArchive(schoolId, termId);
+  const rows = await db.select().from(termArchives).where(and(eq(termArchives.schoolId, schoolId), eq(termArchives.termId, termId)));
   return rows.sort((a, b) => SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section));
 }

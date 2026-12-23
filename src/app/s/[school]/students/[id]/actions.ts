@@ -1,4 +1,5 @@
 "use server";
+import { moveClass } from "@/core/placement";
 import { schoolToday } from "@/core/clock";
 import { and, eq, ne, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -37,6 +38,8 @@ export async function updateStudent(slug: string, id: string, f: FormData) {
     classId: str(f, "classId"),
     boarding: f.get("boarding") === "on", admittedOn: str(f, "admittedOn"),
   }).where(and(eq(students.id, id), eq(students.schoolId, school.id)));
+  const classId = str(f, "classId");
+  if (classId) await moveClass(school.id, id, classId); // this year's enrolment follows; earlier years keep theirs
   revalidatePath(`/students/${id}`);
   redirect(withFlash(`/students/${id}`, "Student file saved."));
 }

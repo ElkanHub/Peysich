@@ -40,7 +40,8 @@ export function Breadcrumbs({ root = "Home" }: { root?: string }) {
   const crumbs = parts.map((seg, i) => ({
     // the console's /platform/settings is not a school's settings
     label: (!base && seg === "settings" ? "Settings" : LABELS[seg]) ?? (isId(seg) ? "Detail" : seg),
-    href: base + "/" + parts.slice(0, i + 1).join("/"),
+    // a family's children are listed on Home, there is no page of their own
+    href: seg === "children" && i === 0 ? base || "/" : base + "/" + parts.slice(0, i + 1).join("/"),
     // link only the module root (first segment) — deeper paths need params
     // the trail can't know, so they stay text instead of risking a 404
     linkable: i === 0 && !!LABELS[seg],

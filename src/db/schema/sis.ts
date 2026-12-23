@@ -182,7 +182,7 @@ export const studentGuardians = pgTable("student_guardians", {
   studentId: text("student_id").notNull().references(() => students.id, { onDelete: "cascade" }),
   guardianId: text("guardian_id").notNull().references(() => guardians.id, { onDelete: "cascade" }),
   isPrimary: boolean("is_primary").notNull().default(true),
-}, (t) => [uniqueIndex("sg_pk").on(t.studentId, t.guardianId)]);
+}, (t) => [uniqueIndex("sg_pk").on(t.studentId, t.guardianId), index("sg_guardian").on(t.guardianId)]);
 
 export const enrollments = pgTable("enrollments", {
   id: text("id").primaryKey(), schoolId: sid(),

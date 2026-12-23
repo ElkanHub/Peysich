@@ -1,3 +1,4 @@
+import { classDuring } from "@/core/placement";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -41,7 +42,7 @@ export async function loadInvoiceDoc(school: {
   if (!s || !t) return null;
   const [[y], [cls]] = await Promise.all([
     db.select().from(academicYears).where(eq(academicYears.id, t.yearId)),
-    s.classId ? db.select().from(classes).where(eq(classes.id, s.classId)) : Promise.resolve([null]),
+    classDuring(school.id, s.id, t).then(async (c) => c ? db.select().from(classes).where(eq(classes.id, c)) : []),
   ]);
   const stampKey = getDocSignConfig(school.settings).stampKey;
   const [logoUrl, photoUrl, stampUrl] = await Promise.all([

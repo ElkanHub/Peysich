@@ -19,7 +19,7 @@ export default async function Students({ params, searchParams }: {
   const { school, user } = await requireSchool(slug, ["admin", "teacher"]);
   const isAdmin = ["admin", "platform_admin"].includes(user.role);
   const page = Math.max(1, Number(sp.page) || 1);
-  const status = isAdmin && ["active", "alumni", "left"].includes(sp.status ?? "") ? sp.status! : "active";
+  const status = isAdmin && ["active", "alumni", "left", "all"].includes(sp.status ?? "") ? sp.status! : "active";
 
   // teachers see ONLY the children of their homeroom + subject classes
   const scope = isAdmin ? null : await getTeacherScope(school.id, user.id);
@@ -36,11 +36,11 @@ export default async function Students({ params, searchParams }: {
   const classFilter = sp.classId && (!myClassIds || myClassIds.includes(sp.classId)) ? sp.classId : undefined;
 
   const where = and(
-    eq(students.schoolId, school.id), eq(students.status, status),
+    eq(students.schoolId, school.id), status === "all" ? inArray(students.status, ["active", "alumni", "left"]) : eq(students.status, status),
     myClassIds ? inArray(students.classId, myClassIds) : undefined,
-    sp.search ? or(
-      ilike(students.firstName, `%${sp.search}%`), ilike(students.lastName, `%${sp.search}%`),
-      ilike(students.admissionNo, `%${sp.search}%`)) : undefined,
+    // every word must match something: "Ama Mensah" and "Mensah Ama" both find her
+    ...(sp.search ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 4).map((w) => or(
+      ilike(students.firstName, `%${w}%`), ilike(students.lastName, `%${w}%`), ilike(students.admissionNo, `%${w}%`))),
     classFilter ? eq(students.classId, classFilter) : undefined,
     sp.sex === "male" || sp.sex === "female" ? eq(students.sex, sp.sex) : undefined,
   );
@@ -49,7 +49,7 @@ export default async function Students({ params, searchParams }: {
     db.select({
       id: students.id, admissionNo: students.admissionNo, firstName: students.firstName,
       lastName: students.lastName, sex: students.sex, className: classes.name,
-      boarding: students.boarding, photoUrl: students.photoUrl,
+      boarding: students.boarding, photoUrl: students.photoUrl, status: students.status, exitDate: students.exitDate,
     }).from(students).leftJoin(classes, eq(students.classId, classes.id))
       .where(where).orderBy(students.lastName, students.firstName)
       .limit(PER_PAGE).offset((page - 1) * PER_PAGE),
@@ -81,7 +81,7 @@ export default async function Students({ params, searchParams }: {
 
   return (
     <div>
-      <PageHeader title={isAdmin ? "Students" : "My students"} sub={`${count} ${status}`}
+      <PageHeader title={isAdmin ? "Students" : "My students"} sub={status === "all" ? `${count} past and present` : `${count} ${status}`}
         action={isAdmin ? { href: "/students/new", label: "Add a student" } : undefined} />
 
       {/* after an import: the rows that did not go in, straight from the URL */}
@@ -140,7 +140,7 @@ export default async function Students({ params, searchParams }: {
         <SearchBox placeholder="Name or admission no…" />
         <Filters current={{ classId: classFilter, status: isAdmin ? sp.status : undefined, sex: sp.sex }} filters={[
           { name: "classId", allLabel: "All classes", options: cls.map((c) => ({ value: c.id, label: c.name })) },
-          ...(isAdmin ? [{ name: "status", allLabel: "Active", options: [{ value: "alumni", label: "Alumni" }, { value: "left", label: "Left" }] }] : []),
+          ...(isAdmin ? [{ name: "status", allLabel: "Active", options: [{ value: "alumni", label: "Alumni" }, { value: "left", label: "Left" }, { value: "all", label: "Past and present" }] }] : []),
           { name: "sex", allLabel: "All", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }] },
         ]} />
       </div>
@@ -165,7 +165,7 @@ export default async function Students({ params, searchParams }: {
                 ? <img src={photo.get(s.id)} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 rounded-full object-cover" />
                 : `${s.firstName[0]}${s.lastName[0]}`}
               title={`${s.lastName}, ${s.firstName}`}
-              sub={<>{s.className ?? "No class"} · <span data-nums="">{s.admissionNo}</span>{s.boarding ? " · boarder" : ""}</>} />
+              sub={<>{s.status === "active" ? s.className ?? "No class" : `${s.status === "alumni" ? "Finished" : "Left"}${s.exitDate ? ` ${s.exitDate.slice(0, 4)}` : ""}`} · <span data-nums="">{s.admissionNo}</span>{s.boarding ? " · boarder" : ""}</>} />
           ))}
         </RowList>
         <div className="max-md:hidden">
@@ -186,7 +186,7 @@ export default async function Students({ params, searchParams }: {
               </Td>
               <Td className="font-mono text-xs">{s.admissionNo}</Td>
               <Td className="capitalize">{s.sex}</Td>
-              <Td>{s.className ?? "—"}</Td>
+              <Td>{s.status === "active" ? s.className ?? "—" : <Badge>{s.status === "alumni" ? "finished" : "left"} {s.exitDate?.slice(0, 4) ?? ""}</Badge>}</Td>
               <Td>{s.boarding ? <Badge tone="brand">boarder</Badge> : <span className="text-xs text-muted-foreground">day</span>}</Td>
               <Td className="text-right">
                 <Link href={`/students/${s.id}`} className="text-primary">Open file</Link>

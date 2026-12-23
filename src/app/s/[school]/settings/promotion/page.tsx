@@ -1,9 +1,12 @@
+import { yearEndOf } from "@/core/year-end";
+import { nextYearDates, nextYearName } from "@/core/year";
+import { listTerms } from "@/core/terms";
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { levels, classes, students } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
-import { Card, Field, PageHeader, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Card, Empty, Field, PageHeader, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { runPromotion } from "../promotion-actions";
 import { ConfirmButton } from "@/ui/confirm";
 
@@ -13,6 +16,15 @@ import { ConfirmButton } from "@/ui/confirm";
 export default async function Promotion({ params }: { params: Promise<{ school: string }> }) {
   const { school: slug } = await params;
   const { school } = await requireSchool(slug, ["admin"]);
+  const end = await yearEndOf(school.id);
+  if (!end.ok) return (
+    <div className="max-w-2xl">
+      <PageHeader title="Close the year" sub="Moves every class up and sets the next year's dates" />
+      <Empty state="waiting" title="Not yet" hint={end.why}
+        action={<Link href={end.go === "settings" ? "/settings" : "/"} className={btnCls}>{end.go === "settings" ? "Set the dates" : "Go to Home"}</Link>} />
+    </div>
+  );
+  const suggested = nextYearDates((await listTerms(school.id)).filter((t) => t.yearId === end.year.id));
   const [lvs, cls, roster] = await Promise.all([
     db.select().from(levels).where(eq(levels.schoolId, school.id)).orderBy(levels.sortOrder),
     db.select().from(classes).where(eq(classes.schoolId, school.id)),
@@ -39,8 +51,7 @@ export default async function Promotion({ params }: { params: Promise<{ school: 
     if (!nextLevel) return "graduate";
     return cls.find((x) => x.levelId === nextLevel.id)?.id ?? "stay";
   };
-  const y = new Date().getFullYear();
-  const yearLabel = `${y}/${y + 1}`;
+  const yearLabel = end.next?.name ?? nextYearName(end.year.name, end.year.startsAt);
   const placed = roster.filter((s) => s.classId).length;
   const leavers = ordered.filter((c) => defaultTarget(c) === "graduate")
     .reduce((n, c) => n + (byClass.get(c.id)?.length ?? 0), 0);
@@ -54,27 +65,29 @@ export default async function Promotion({ params }: { params: Promise<{ school: 
       <form action={runPromotion.bind(null, slug)} className="space-y-4">
         <Card>
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <Field label="New academic year">
-              <input name="yearName" placeholder={`${y}/${y + 1}`} className={inputCls + " w-44"} />
-            </Field>
+            {end.next ? <p className="text-[17px] font-semibold">{end.year.name} → {end.next.name}</p> : (
+              <Field label="New academic year">
+                <input name="yearName" defaultValue={yearLabel} className={inputCls + " w-44"} />
+              </Field>
+            )}
             <p className="max-w-sm text-[14px] text-muted-foreground">
               Go closes this year into Archives, moves every class up, keeps ticked children back as
               <em> repeating</em>, and the top level leaves the school as past students.
               Children who are leaving should be exited from their Student File first.
             </p>
           </div>
-          <div className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
-            {[1, 2, 3].map((n) => {
-              const [ds, de] = [[`${y}-09-01`, `${y}-12-18`], [`${y + 1}-01-06`, `${y + 1}-04-02`], [`${y + 1}-04-20`, `${y + 1}-07-30`]][n - 1];
-              return (
-                <div key={n} className="rounded-lg border border-border p-3">
-                  <p className="mb-2 text-sm font-medium">Term {n}</p>
-                  <Field label="First day"><input name={`t${n}s`} type="date" defaultValue={ds} required className={inputCls} /></Field>
-                  <div className="mt-2"><Field label="Last day"><input name={`t${n}e`} type="date" defaultValue={de} required className={inputCls} /></Field></div>
+          {!end.next && (
+            <div className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="rounded-lg border border-border p-3">
+                  <p className="mb-2 text-sm font-medium">Term {i + 1}</p>
+                  <Field label="First day"><input name={`t${i + 1}s`} type="date" defaultValue={suggested[i]?.startsAt} required className={inputCls} /></Field>
+                  <div className="mt-2"><Field label="Last day"><input name={`t${i + 1}e`} type="date" defaultValue={suggested[i]?.endsAt} required className={inputCls} /></Field></div>
                 </div>
-              );
-            })}
-          </div>
+              ))}
+              <p className="text-[13px] text-muted-foreground sm:col-span-3">Suggested from this year&apos;s dates. Change them when GES publishes the calendar; they can also be changed later in School settings.</p>
+            </div>
+          )}
         </Card>
 
         {ordered.map((c) => {

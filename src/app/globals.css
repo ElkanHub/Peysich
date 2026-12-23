@@ -42,6 +42,7 @@
 
   /* status — fixed for every school, forever; container + paired text */
   --primary: var(--brand);
+  --brand-text: var(--brand);    /* the brand as words, icons and lines */
   --primary-foreground: #ffffff;
   --ring: var(--brand);
   --success: #0b7a50;
@@ -78,6 +79,7 @@
   --faint: #6e6870;
   --border: #2d272e;
   --border-strong: #3a333b;
+  --brand-text: color-mix(in oklab, var(--brand) 32%, #ffdcee); /* the seed is too dark to read on black */
   --brand-container: #5a1c3c;
   --on-brand-container: #f2dce8;
   --brand-soft: #33202b;
@@ -99,6 +101,8 @@
   --color-card-foreground: var(--card-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --text-color-primary: var(--brand-text);
+  --border-color-primary: var(--brand-text);
   --color-brand-soft: var(--brand-soft);
   --color-brand-strong: var(--brand-strong);
   --color-brand-container: var(--brand-container);
@@ -314,3 +318,30 @@ table, [data-nums] { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .flip-fwd, .flip-back { animation-duration: .01s; } }
 .print-only { display: none; }
 @media print { .book-reader > * { display: none !important; } .book-reader .print-only { display: block !important; } }
+
+/* the full attendance book (attendance/register/full-book.tsx): styled by
+   element, because a class string on each of 5,000 cells is most of the page */
+.att-book table { width: max-content; border-collapse: collapse; font-size: 12px; }
+.att-book th, .att-book td { height: 26px; min-width: 24px; padding: 0 2px; border-bottom: 1px solid var(--border); text-align: center; font-weight: 400; }
+.att-book thead th { color: var(--muted-foreground); font-weight: 500; }
+.att-book tr > *:nth-child(5n + 1) { border-right: 1px solid var(--border-strong); }
+.att-book thead tr:nth-child(1) > * { border-right: 1px solid var(--border-strong); }
+.att-book thead tr:nth-child(n + 2) > *:nth-child(5n + 1) { border-right: 0; }
+.att-book thead tr:nth-child(n + 2) > *:nth-child(5n) { border-right: 1px solid var(--border-strong); }
+.att-book th[scope="row"], .att-book thead tr:first-child th:first-child { position: sticky; left: 0; z-index: 1; min-width: 150px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--card); padding: 0 10px; text-align: left; font-size: 13px; font-weight: 500; color: var(--foreground); }
+.att-book .p { color: var(--success); }
+.att-book .l { background: var(--warning-soft); color: var(--warning); font-weight: 600; }
+.att-book .a { background: var(--danger-soft); color: var(--danger); font-weight: 700; }
+.att-book .n { color: var(--faint); }
+.att-book .h { background: var(--muted); }
+.att-book .s { background: color-mix(in srgb, var(--muted) 45%, transparent); padding: 0 7px; font-weight: 600; }
+.att-book tfoot td, .att-book tfoot th { color: var(--muted-foreground); font-size: 11.5px; }
+@media print { .att-book { overflow: visible; box-shadow: none; } .att-book table { font-size: 8px; } .att-book th, .att-book td { height: 14px; min-width: 11px; padding: 0; } }
+@media (prefers-reduced-motion: reduce) { .animate-pulse, .skeleton { animation: none; } }
+
+/* a soft link (ui/soft-link.tsx) whose answer is on its way */
+a { transition: opacity .15s; }
+a:has(> [data-pending]) { opacity: .5; }
+
+/* white chips keep the seed itself, whatever the theme */
+.dark .bg-white.text-primary { color: var(--primary); }

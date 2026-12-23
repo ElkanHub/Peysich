@@ -1,3 +1,4 @@
+import { classDuring } from "@/core/placement";
 import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
@@ -25,8 +26,9 @@ export default async function ReportCard({ params }: {
   if (user.role === "parent" && !(await assertParentOf(school.id, user.id, id))) notFound();
   if (user.role === "student" && (await getStudentSelf(school.id, user.id))?.id !== id) notFound();
   const [s] = await db.select().from(students).where(eq(students.id, id));
-  const [cls] = s?.classId ? await db.select().from(classes).where(eq(classes.id, s.classId)) : [null];
   const [t] = await db.select().from(terms).where(eq(terms.id, termId));
+  const classId = t ? await classDuring(school.id, id, t) : null; // the class of that term
+  const [cls] = classId ? await db.select().from(classes).where(eq(classes.id, classId)) : [null];
   const [y] = t ? await db.select().from(academicYears).where(eq(academicYears.id, t.yearId)) : [null];
   const b = school.branding;
   const color = b.primaryColor || "#5E1D3E";
@@ -37,7 +39,7 @@ export default async function ReportCard({ params }: {
   const logoUrl = cfg.logo && b.logoUrl && r2Enabled
     ? await presignDownload(b.logoUrl) : null;
   const ds = cfg.signatures ? await getDocSign(school) : null;
-  const signer = cfg.signatures ? await getClassSigner(school.id, s?.classId ?? null) : null;
+  const signer = cfg.signatures ? await getClassSigner(school.id, classId) : null;
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-4 print:hidden">
@@ -63,7 +65,7 @@ export default async function ReportCard({ params }: {
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
         <p><span className="text-neutral-500">Student:</span> <b>{s?.firstName} {s?.lastName}</b></p>
-        <p><span className="text-neutral-500">Class:</span> {cls?.name}</p>
+        <p><span className="text-neutral-500">Class:</span> {rc.data.className ?? cls?.name}</p>
         <p><span className="text-neutral-500">Admission No:</span> {s?.admissionNo}</p>
         {cfg.attendance && (
           <p><span className="text-neutral-500">Attendance:</span> {rc.data.attendance.present}/{rc.data.attendance.total} days</p>

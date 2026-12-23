@@ -1,9 +1,10 @@
+import { balancesFor } from "@/modules/fees/engine";
 import Link from "next/link";
 import { and, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { Phone, MessageSquare, MonitorSmartphone } from "lucide-react";
 import { db } from "@/db";
-import { guardians, students, studentGuardians, classes, feeInvoices } from "@/db/schema";
+import { guardians, students, studentGuardians, classes } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
 import { Card, Field, PageHeader, Badge, Empty, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
@@ -53,14 +54,7 @@ export default async function GuardianProfile({ params, searchParams }: {
           .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
           .where(and(inArray(studentGuardians.studentId, kidIds), ne(guardians.id, id)))
       : [],
-    kidIds.length
-      ? db.select({
-          studentId: feeInvoices.studentId,
-          bal: sql<number>`coalesce(sum(total_pesewas - paid_pesewas), 0)`,
-        }).from(feeInvoices)
-          .where(and(eq(feeInvoices.schoolId, school.id), inArray(feeInvoices.studentId, kidIds)))
-          .groupBy(feeInvoices.studentId)
-      : [],
+    balancesFor(school.id, kidIds),
     find
       ? db.select({
           id: students.id, firstName: students.firstName, lastName: students.lastName,
@@ -72,8 +66,8 @@ export default async function GuardianProfile({ params, searchParams }: {
           .limit(8)
       : [],
   ]);
-  const balByKid = new Map(balances.map((b) => [b.studentId, Number(b.bal)]));
-  const totalBal = balances.reduce((a, b) => a + Number(b.bal), 0);
+  const balByKid = balances; // the ledger: adding bills up would count a carried debt twice
+  const totalBal = [...balances.values()].reduce((a, b) => a + Math.max(0, b), 0);
   const activeKids = kids.filter((k) => k.status === "active").length;
   const photo = new Map<string, string>();
   if (r2Enabled)

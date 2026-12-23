@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { KeepInView } from "@/ui/keep-in-view";
 import { testDateOf } from "@/core/clock";
 import { requireSchool } from "@/core/school-context";
 import { getNavBadges } from "@/core/badges";
@@ -36,20 +38,18 @@ export default async function SchoolLayout({ children, params }: {
 
   const trialDays = school.status === "trial" && school.trialEndsAt
     ? daysUntil(school.trialEndsAt) : null;
-  const [badges, unacked, balance] = await Promise.all([
+  const lapsed = !schoolWritable(school.status);
+  const [badges, unacked, balance, term, until, promos] = await Promise.all([
     getNavBadges(school.id, user.role, user.id),
     getUnackedAnnouncements(school.id, user.id, user.role),
     user.role === "admin" ? getBalance(school.id) : null,
+    getWorkingTerm(school.id), lapsed ? deleteAfter(school) : null, activePromos(school.id, user.role).catch(() => []),
   ]);
   const walletLow = balance !== null && !testDateOf(school) && balance < LOW_BALANCE_PESEWAS;
   const held = walletLow && balance !== null && balance <= 0 ? await heldCount(school.id) : 0;
   // frozen: the subscription lapsed, or no term can take writes. Everything
   // stays readable; the server refuses writes; one card says what to do.
-  const lapsed = !schoolWritable(school.status);
-  const term = await getWorkingTerm(school.id);
   const frozen = lapsed || (term !== null && !term.writable);
-  const until = lapsed ? await deleteAfter(school) : null;
-  const promos = await activePromos(school.id, user.role).catch(() => []);
   if (unacked.length) badges["/comms"] = unacked.length;
 
   // school logo (top bar) + the user's own avatar (sidebar) — both optional
@@ -101,6 +101,7 @@ export default async function SchoolLayout({ children, params }: {
       {children}
       <Flash />
       <LiveSync slug={slug} />
+      <Suspense><KeepInView /></Suspense>
       <AnnouncementGate slug={slug} items={unacked} />
       <PromoGate promos={promos} />
     </Shell>

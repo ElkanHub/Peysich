@@ -165,10 +165,11 @@ export default async function Settings({ params, searchParams }: {
       <Section title="Academic calendar" defaultOpen={!current}
         hint="Years, terms and their start/end dates — the active term, week numbers and registers follow these">
         {yearsSorted.map((y) => (
-          <div key={y.id} className="mb-4">
-            <p className="text-sm font-medium">{y.name}
+          // years that are over fold away: ten years on, this list is still short
+          <details key={y.id} className="mb-3" open={tms.some((t) => t.yearId === y.id && termState(t, today) !== "closed")}>
+            <summary className="flex min-h-10 cursor-pointer items-center text-[15px] font-medium">{y.name}
               {y.isCurrent && <span className="ml-2 text-[13px] font-normal text-success">current year</span>}
-            </p>
+            </summary>
             <div className="mt-2 space-y-2">
               {tms.filter((t) => t.yearId === y.id)
                 .sort((a, c) => a.startsAt.localeCompare(c.startsAt))
@@ -205,7 +206,7 @@ export default async function Settings({ params, searchParams }: {
                   );
                 })}
             </div>
-          </div>
+          </details>
         ))}
         {tms.filter((t) => termState(t, today) === "closed").length > 0 && (
           <details className="mb-4 rounded-lg border border-border px-3 py-2.5">
