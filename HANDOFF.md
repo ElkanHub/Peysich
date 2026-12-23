@@ -85,3 +85,10 @@ redeploy, subdomain mode takes over automatically — no code changes.
 - Google button appears automatically once its two env vars exist.
 - Report cards are print-to-PDF HTML today; the R2 pipeline is the swap-in when
   R2 creds exist (template unchanged).
+
+## Test money vs real money
+- **Test schools** (`schools.is_test`; St. Mary's): work normally but never count in the console's numbers. Toggle on the school's console page ("This is a test school"). Migration 0039 marks St. Mary's.
+- **Go live** (Console → Settings → Real money): until pressed, every payment is test money and a banner says so. From the moment it is pressed, only money recorded from then counts — revenue, subscriptions, SMS sales, fees processed — and every real school's SMS balance starts from GHS 0. Nothing is deleted; earlier rows are shown as "test". It can be undone.
+- Before going live: switch `PAYSTACK_SECRET_KEY` (and the public key) in Vercel to the **live** keys; the settings card shows which keys are in.
+- The rule lives in `src/core/money-scope.ts` (`pnpm run check:money`).
+

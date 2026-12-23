@@ -5,12 +5,14 @@ import {
 } from "@/db/schema";
 import { getPrices, type Channel } from "@/messaging/wallet";
 import { getSettings } from "@/messaging/settings";
+import { isReal, isRealSchool, moneyScope, notTestSchool, sinceLive } from "./money-scope";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * The money (docs/12 §2). Revenue = subscriptions + messaging top-ups and
  * paid-for credits + installation fees. Fees processed (the schools' own
  * money) is activity, never revenue. Everything here is computed from the
- * tables that exist; nothing is written.
+ * tables that exist; nothing is written. Only real money counts
+ * (core/money-scope.ts): no test school, nothing from before go-live.
  * ──────────────────────────────────────────────────────────────────────── */
 
 export type Stream = "plan" | "messaging" | "installation";
@@ -34,9 +36,10 @@ export function lastMonths(n: number) {
   return out;
 }
 
-/** Every cedi that came to SchoolSpec, one row each, newest first. */
-export async function revenueEvents(schoolId?: string): Promise<RevenueEvent[]> {
-  const [subs, credits, installs] = await Promise.all([
+/** Every cedi that came to SchoolSpec, one row each, newest first. Real money
+ *  only, unless `withTest` (a school's own page shows its test rows, marked). */
+export async function revenueEvents(schoolId?: string, withTest = false): Promise<(RevenueEvent & { test: boolean })[]> {
+  const [scope, subs, credits, installs] = await Promise.all([moneyScope(),
     db.select().from(subscriptions).where(schoolId ? eq(subscriptions.schoolId, schoolId) : undefined),
     db.select().from(walletLedger).where(and(
       schoolId ? eq(walletLedger.schoolId, schoolId) : undefined,
@@ -45,7 +48,7 @@ export async function revenueEvents(schoolId?: string): Promise<RevenueEvent[]> 
       schoolId ? eq(platformTimeline.schoolId, schoolId) : undefined,
       eq(platformTimeline.event, "installation"), sql`${platformTimeline.detail} like 'Installation and training paid%'`)),
   ]);
-  const out: RevenueEvent[] = [
+  const all: RevenueEvent[] = [
     ...subs.map((s) => ({ at: s.createdAt, schoolId: s.schoolId, stream: "plan" as const, pesewas: s.amountPesewas,
       reference: s.paystackSubscriptionCode ?? s.id, detail: `${s.planKey} · ${s.cycle === "year" ? "academic year" : "term"} · ${s.periodStart.toISOString().slice(0, 10)} to ${s.periodEnd.toISOString().slice(0, 10)}` })),
     ...credits.map((c) => ({ at: c.createdAt, schoolId: c.schoolId, stream: "messaging" as const, pesewas: c.pesewas,
@@ -54,8 +57,9 @@ export async function revenueEvents(schoolId?: string): Promise<RevenueEvent[]> 
     ...installs.map((i) => ({ at: i.createdAt, schoolId: i.schoolId, stream: "installation" as const,
       pesewas: Math.round(Number((/GHS ([\d,]+(?:\.\d+)?)/.exec(i.detail)?.[1] ?? "0").replace(/,/g, "")) * 100),
       reference: i.id, detail: i.detail })),
-  ].filter((e) => e.pesewas > 0);
-  return out.sort((a, b) => +b.at - +a.at);
+  ];
+  const out = all.filter((e) => e.pesewas > 0).map((e) => ({ ...e, test: !isReal(scope, e.schoolId, e.at) }));
+  return out.filter((e) => withTest || !e.test).sort((a, b) => +b.at - +a.at);
 }
 
 /** Term price over four months, year over twelve: what a school is worth a month. */
@@ -63,15 +67,18 @@ const monthly = (amount: number, cycle: string) => Math.round(amount / (cycle ==
 
 /** The recurring base now, and its history month by month with movement. */
 export async function mrrSeries(months: string[]) {
-  const [subs, allPlans, allSchools] = await Promise.all([
-    db.select().from(subscriptions).orderBy(subscriptions.periodStart),
+  const [scope, allSubs, allPlans, everySchool] = await Promise.all([
+    moneyScope(), db.select().from(subscriptions).orderBy(subscriptions.periodStart),
     db.select().from(plans), db.select().from(schools),
   ]);
+  const subs = allSubs.filter((s) => isReal(scope, s.schoolId, s.createdAt));
+  const allSchools = everySchool.filter((s) => isRealSchool(scope, s.id));
   const price = new Map(allPlans.map((p) => [p.key, p]));
-  // now: every active school at its plan's price
-  const nowMrr = allSchools.filter((s) => s.status === "active")
-    .reduce((a, s) => a + monthly(price.get(s.planKey)?.pricePerTermPesewas ?? 0, "term"), 0);
-  const paying = allSchools.filter((s) => s.status === "active").length;
+  // now: every active school at its plan's price — after go-live, only those a real payment covers
+  const covered = new Set(subs.filter((s) => s.periodEnd >= new Date()).map((s) => s.schoolId));
+  const payingNow = allSchools.filter((s) => s.status === "active" && (!scope.liveSince || covered.has(s.id)));
+  const nowMrr = payingNow.reduce((a, s) => a + monthly(price.get(s.planKey)?.pricePerTermPesewas ?? 0, "term"), 0);
+  const paying = payingNow.length;
   // history: subscriptions whose paid period covers the month's end
   const bySchoolMonth = (k: string) => {
     const end = new Date(Date.UTC(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0, 23, 59, 59));
@@ -94,11 +101,13 @@ export async function mrrSeries(months: string[]) {
 
 /** Signed up → set up → live → paying → lapsed, as counts of schools. */
 export async function funnel() {
+  const scope = await moneyScope();
   const [all, withStudents, withRegisters, everPaid] = await Promise.all([
-    db.select({ id: schools.id, status: schools.status, createdAt: schools.createdAt }).from(schools),
+    db.select({ id: schools.id, status: schools.status, createdAt: schools.createdAt }).from(schools).where(eq(schools.isTest, false)),
     db.select({ id: students.schoolId }).from(students).where(eq(students.status, "active")).groupBy(students.schoolId),
     db.select({ id: attendanceRecords.schoolId }).from(attendanceRecords).groupBy(attendanceRecords.schoolId),
-    db.select({ id: subscriptions.schoolId, first: sql<Date>`min(${subscriptions.createdAt})` }).from(subscriptions).groupBy(subscriptions.schoolId),
+    db.select({ id: subscriptions.schoolId, first: sql<Date>`min(${subscriptions.createdAt})` }).from(subscriptions)
+      .where(sinceLive(scope, subscriptions.createdAt)).groupBy(subscriptions.schoolId),
   ]);
   const s = new Set(withStudents.map((r) => r.id)), r = new Set(withRegisters.map((x) => x.id)), p = new Map(everPaid.map((x) => [x.id, new Date(x.first)]));
   const days = all.filter((x) => p.has(x.id)).map((x) => Math.round((+p.get(x.id)! - +x.createdAt) / DAY)).sort((a, b) => a - b);
@@ -113,7 +122,7 @@ export async function funnel() {
 /** Who is due, who is late, who went quiet. */
 export async function renewals() {
   const [allSchools, subs] = await Promise.all([
-    db.select().from(schools), db.select().from(subscriptions).orderBy(desc(subscriptions.periodEnd)),
+    db.select().from(schools).where(eq(schools.isTest, false)), db.select().from(subscriptions).orderBy(desc(subscriptions.periodEnd)),
   ]);
   const latest = new Map<string, typeof subs[number]>();
   for (const s of subs) if (!latest.has(s.schoolId)) latest.set(s.schoolId, s);
@@ -133,12 +142,15 @@ export async function renewals() {
 
 /** Messaging: charged to schools against what the providers cost, by month. */
 export async function messagingEconomics(months: string[]) {
-  const since = new Date(months[0] + "-01T00:00:00Z");
+  const scope = await moneyScope();
+  const from = new Date(months[0] + "-01T00:00:00Z");
+  const since = scope.liveSince && scope.liveSince > from ? scope.liveSince : from;
   const [rows, prices] = await Promise.all([
     db.select({
       month: sql<string>`to_char(${outbox.createdAt}, 'YYYY-MM')`, channel: outbox.channel,
       n: sql<number>`count(*)`, parts: sql<number>`coalesce(sum(${outbox.parts}),0)`, charged: sql<number>`coalesce(sum(${outbox.pricePesewas}),0)`,
-    }).from(outbox).where(and(gte(outbox.createdAt, since), sql`${outbox.status} not in ('held','failed')`))
+    }).from(outbox).where(and(gte(outbox.createdAt, since), sql`${outbox.status} not in ('held','failed')`,
+      eq(outbox.plane, "school"), notTestSchool(outbox.schoolId)))
       .groupBy(sql`to_char(${outbox.createdAt}, 'YYYY-MM')`, outbox.channel),
     getPrices(),
   ]);
@@ -153,9 +165,10 @@ export async function messagingEconomics(months: string[]) {
 
 /** Schools by signup month: how many still pay now, how many ever paid. */
 export async function cohorts(months: string[]) {
+  const scope = await moneyScope();
   const [all, everPaid] = await Promise.all([
-    db.select({ id: schools.id, status: schools.status, createdAt: schools.createdAt }).from(schools),
-    db.select({ id: subscriptions.schoolId }).from(subscriptions).groupBy(subscriptions.schoolId),
+    db.select({ id: schools.id, status: schools.status, createdAt: schools.createdAt }).from(schools).where(eq(schools.isTest, false)),
+    db.select({ id: subscriptions.schoolId }).from(subscriptions).where(sinceLive(scope, subscriptions.createdAt)).groupBy(subscriptions.schoolId),
   ]);
   const paid = new Set(everPaid.map((x) => x.id));
   return months.map((m) => {
@@ -166,13 +179,14 @@ export async function cohorts(months: string[]) {
 
 /** One row per school: what it has paid, spent and processed. */
 export async function perSchool() {
+  const scope = await moneyScope();
   const [allSchools, events, subs, charged, gmv, roll] = await Promise.all([
-    db.select().from(schools).orderBy(schools.name), revenueEvents(),
-    db.select().from(subscriptions).orderBy(desc(subscriptions.periodEnd)),
+    db.select().from(schools).where(eq(schools.isTest, false)).orderBy(schools.name), revenueEvents(),
+    db.select().from(subscriptions).where(sinceLive(scope, subscriptions.createdAt)).orderBy(desc(subscriptions.periodEnd)),
     db.select({ schoolId: walletLedger.schoolId, n: sql<number>`coalesce(-sum(${walletLedger.pesewas}),0)` })
-      .from(walletLedger).where(eq(walletLedger.kind, "charge")).groupBy(walletLedger.schoolId),
+      .from(walletLedger).where(and(eq(walletLedger.kind, "charge"), sinceLive(scope, walletLedger.createdAt))).groupBy(walletLedger.schoolId),
     db.select({ schoolId: feePayments.schoolId, n: sql<number>`coalesce(sum(${feePayments.amountPesewas}),0)` })
-      .from(feePayments).where(sql`${feePayments.voidedBy} is null`).groupBy(feePayments.schoolId),
+      .from(feePayments).where(and(sql`${feePayments.voidedBy} is null`, sinceLive(scope, feePayments.createdAt))).groupBy(feePayments.schoolId),
     db.select({ schoolId: students.schoolId, n: sql<number>`count(*)` }).from(students).where(eq(students.status, "active")).groupBy(students.schoolId),
   ]);
   const latest = new Map<string, typeof subs[number]>();

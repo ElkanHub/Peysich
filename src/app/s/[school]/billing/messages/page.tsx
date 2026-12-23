@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { outbox } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
-import { getBalance, ghs, ledgerRows } from "@/messaging/wallet";
+import { getBalance, ghs, ledgerRows, liveSince } from "@/messaging/wallet";
 import { Card, PageHeader, StateArt } from "@/ui/kit";
 import { cn } from "@/lib/utils";
 
@@ -25,11 +25,14 @@ const STATUS_WORDS: Record<string, string> = {
 export default async function MessagingHistory({ params }: { params: Promise<{ school: string }> }) {
   const { school: slug } = await params;
   const { school } = await requireSchool(slug, ["admin"]);
-  const [balance, ledger, sends] = await Promise.all([
+  const [balance, ledger, sends, live] = await Promise.all([
     getBalance(school.id), ledgerRows(school.id, 300),
     db.select().from(outbox).where(and(eq(outbox.schoolId, school.id), eq(outbox.plane, "school")))
       .orderBy(desc(outbox.createdAt)).limit(300),
+    liveSince(),
   ]);
+  // before go-live it was all test money: listed, but not in the balance any more
+  const isTestRow = (at: Date) => !!live && at < live && !(school as { isTest?: boolean }).isTest;
   const money = ledger.filter((r) => r.kind !== "charge");
 
   return (
@@ -50,7 +53,7 @@ export default async function MessagingHistory({ params }: { params: Promise<{ s
             <li key={r.id} className="flex items-center justify-between gap-3 py-2">
               <span>
                 <span className="font-medium">{LEDGER_WORDS[r.kind] ?? r.kind}</span>
-                <span className="block text-[13px] text-muted-foreground">{when(r.createdAt)}{r.note && r.kind === "manual" ? ` · ${r.note}` : ""}</span>
+                <span className="block text-[13px] text-muted-foreground">{when(r.createdAt)}{r.note && r.kind === "manual" ? ` · ${r.note}` : ""}{isTestRow(r.createdAt) ? " · test, not in the balance" : ""}</span>
               </span>
               <span className={cn("font-semibold", r.pesewas < 0 && "text-danger")} data-nums="">
                 {r.pesewas > 0 ? "+" : ""}{ghs(r.pesewas)}

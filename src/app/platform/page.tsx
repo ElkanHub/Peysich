@@ -1,25 +1,31 @@
 import { requireConsole } from "@/core/console";
 import Link from "next/link";
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { schools, plans, subscriptions, leads, students, feePayments } from "@/db/schema";
 import { Card, Stat, Badge, DataTable, Tr, Td } from "@/ui/kit";
 import { WelcomeHero } from "@/ui/welcome-hero";
 import { getSession } from "@/core/session";
+import { isReal, moneyScope, notTestSchool, sinceLive } from "@/core/money-scope";
+import { paystackMode } from "@/lib/paystack";
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString()}`;
 
-/** Overview: the business at a glance — money, funnel, movement. */
+/** Overview: the business at a glance — money, funnel, movement. Real money
+ *  only (core/money-scope.ts): no test school, nothing from before go-live. */
 export default async function Overview() {
   await requireConsole("overview");
-  const [allSchools, allPlans, subs, newLeads, [stu], [gmv]] = await Promise.all([
-    db.select().from(schools).orderBy(desc(schools.createdAt)),
+  const scope = await moneyScope();
+  const [allSchools, allPlans, allSubs, newLeads, [stu], [gmv]] = await Promise.all([
+    db.select().from(schools).where(eq(schools.isTest, false)).orderBy(desc(schools.createdAt)),
     db.select().from(plans),
     db.select().from(subscriptions).orderBy(desc(subscriptions.createdAt)),
     db.select().from(leads).where(eq(leads.status, "new")),
-    db.select({ n: sql<number>`count(*)` }).from(students).where(eq(students.status, "active")),
-    db.select({ n: sql<number>`coalesce(sum(amount_pesewas),0)` }).from(feePayments),
+    db.select({ n: sql<number>`count(*)` }).from(students).where(and(eq(students.status, "active"), notTestSchool(students.schoolId))),
+    db.select({ n: sql<number>`coalesce(sum(amount_pesewas),0)` }).from(feePayments)
+      .where(and(notTestSchool(feePayments.schoolId), sinceLive(scope, feePayments.createdAt))),
   ]);
+  const subs = allSubs.filter((s) => isReal(scope, s.schoolId, s.createdAt));
   const price = new Map(allPlans.map((p) => [p.key, p.pricePerTermPesewas]));
   const active = allSchools.filter((s) => s.status === "active");
   const trials = allSchools.filter((s) => s.status === "trial");
@@ -35,6 +41,7 @@ export default async function Overview() {
     <div>
       <WelcomeHero role="platform" name={me?.user.name ?? "there"} title="SchoolSpec at a glance"
         line="Schools, money and what needs attention today." />
+      <MoneyModeBanner live={scope.liveSince} tests={scope.testIds.size} />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Active schools" value={active.length} />
         <Stat label="MRR" value={ghs(mrr)} tone="success" />
@@ -108,5 +115,23 @@ export default async function Overview() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Says out loud which money the numbers are: test or real. */
+function MoneyModeBanner({ live, tests }: { live: Date | null; tests: number }) {
+  const testNote = tests ? ` ${tests} test school${tests === 1 ? " is" : "s are"} left out of every number.` : "";
+  if (!live) return (
+    <div className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-[14px] text-warning">
+      <b>Test money.</b> Nothing has gone live yet, so these numbers include test payments
+      {paystackMode === "test" ? " (Paystack is on test keys)" : ""}.{testNote}{" "}
+      <Link href="/platform/settings#go-live" className="font-medium underline">Go live</Link> when real schools start paying.
+    </div>
+  );
+  return (
+    <p className="mb-4 text-[13px] text-muted-foreground">
+      Real money since {live.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.{testNote}
+      {paystackMode !== "live" && <b className="text-danger"> Paystack is not on live keys.</b>}
+    </p>
   );
 }

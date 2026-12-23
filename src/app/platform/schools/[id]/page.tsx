@@ -9,7 +9,7 @@ import { setModuleMode, setSchoolStatus, setCustomPlan, extendTrial, setSchoolPl
 import { getOnboardingStages, getSchoolUsers } from "@/core/onboarding";
 import { Badge } from "@/ui/kit";
 import { cn } from "@/lib/utils";
-import { addSchoolCredit, logContact, setAutoMessagesPaused } from "@/messaging/actions";
+import { addSchoolCredit, logContact, setAutoMessagesPaused, setTestSchool } from "@/messaging/actions";
 import { INSTALLATION_WORDS, installFee } from "@/core/installation";
 import { markInstallationDone, offerInstallation, recordInstallationPaid } from "../../install-actions";
 import { STAGE_WORDS, nextDue } from "@/messaging/platform";
@@ -41,7 +41,7 @@ export default async function SchoolDetail({ params }: { params: Promise<{ id: s
     <div className="max-w-3xl">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">{school.name}</h1>
+          <h1 className="text-2xl font-semibold">{school.name}{school.isTest && <span className="ml-2 align-middle"><Badge tone="warning">Test</Badge></span>}</h1>
           <p className="text-sm text-muted-foreground">
             {school.slug} · plan: {plan?.name ?? school.planKey} · status: {school.status} · stage: {STAGE_WORDS[school.stage] ?? school.stage}
           </p>
@@ -165,11 +165,18 @@ export default async function SchoolDetail({ params }: { params: Promise<{ id: s
           </form>
         ))}
       </div>
-      <form action={setAutoMessagesPaused.bind(null, id, !school.autoMessagesPaused)} className="mt-3">
-        <button className="rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted">
-          {school.autoMessagesPaused ? "Resume automatic messages" : "Pause automatic messages"}
-        </button>
-      </form>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <form action={setAutoMessagesPaused.bind(null, id, !school.autoMessagesPaused)}>
+          <button className="rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+            {school.autoMessagesPaused ? "Resume automatic messages" : "Pause automatic messages"}
+          </button>
+        </form>
+        <form action={setTestSchool.bind(null, id, !school.isTest)}>
+          <button className="rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+            {school.isTest ? "Count this school again (not a test)" : "This is a test school"}
+          </button>
+        </form>
+      </div>
       <ul className="mt-3 divide-y divide-border rounded-lg bg-card px-4 text-sm shadow-[var(--shadow-md)]">
         {timeline.map((t) => (
           <li key={t.id} className="flex items-start justify-between gap-3 py-2">

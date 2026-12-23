@@ -8,6 +8,7 @@ export const SETTING_DEFAULTS = {
   overdraft_pesewas: "2000",        // urgent and absence may go this far below zero
   starting_credit_pesewas: "0",     // new schools start at zero; top up to send SMS
   revenue_target_pesewas: "0",      // the monthly line on the financials trend; 0 = none
+  money_live_since: "",             // when real money started (Console → Settings → Go live); before it, all money is test
   paystack_fee_bps: "195",          // Paystack's fee in Ghana, 1.95%, added on top of a top-up
   sms_alert_spare: "1000",          // alert when mNotify credit minus what schools prepaid drops below this many SMS
   ops_phone: process.env.OPS_PHONE ?? "",
