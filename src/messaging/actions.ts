@@ -120,6 +120,36 @@ export async function checkSmsCreditNow() {
     : "mNotify did not answer. Check MNOTIFY_API_KEY and MNOTIFY_SENDER_ID in Vercel.", { error: c?.credit == null }));
 }
 
+/** Console: one SMS straight through mNotify to a number you type — proves the
+ *  key, the approved sender ID and the credit from production. Logged on the
+ *  platform plane (no school wallet); mNotify's answer is shown as it came. */
+export async function sendTestSms(f: FormData) {
+  await requirePlatformAdmin();
+  const to = String(f.get("to") ?? "").replace(/[\s-]/g, "");
+  if (!/^(\+?233|0)\d{9}$/.test(to)) redirect(withFlash("/platform/messaging", "Type a Ghana number, like 0241234567.", { error: true }));
+  const { mnotifyConfigured, sendMnotify } = await import("./providers/mnotify");
+  if (!mnotifyConfigured()) redirect(withFlash("/platform/messaging", "SMS is not connected: set MNOTIFY_API_KEY and MNOTIFY_SENDER_ID in Vercel and redeploy.", { error: true }));
+  const at = new Date().toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Accra" });
+  const body = `SchoolSpec test: SMS from the app is working. Sent ${at}.`;
+  const { outbox } = await import("@/db/schema");
+  const { uid } = await import("@/lib/utils");
+  const { smsParts } = await import("./sms-parts");
+  const row = { id: uid(), plane: "platform", kind: "test", channel: "sms", to, body, parts: smsParts(body), pricePesewas: 0 };
+  let message: string, error = false;
+  try {
+    const { providerId } = await sendMnotify({ to, body });
+    await db.insert(outbox).values({ ...row, status: "sent", providerId: providerId ?? null, sentAt: new Date(), nextTryAt: new Date() });
+    message = `Test SMS accepted by mNotify for ${to} (campaign ${providerId ?? "?"}). It should arrive within a minute.`;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    await db.insert(outbox).values({ ...row, status: "failed", error: why.slice(0, 300), nextTryAt: new Date() });
+    message = `mNotify refused the test SMS: ${why}. Check the API key, that the sender ID matches the approved one exactly, and the credit.`;
+    error = true;
+  }
+  revalidatePath("/platform/messaging");
+  redirect(withFlash("/platform/messaging", message, { error, art: error ? "error" : "sent" }));
+}
+
 /** Console: point both Telegram bots at this deployment. Done once per domain. */
 export async function connectTelegram() {
   await requirePlatformAdmin();
