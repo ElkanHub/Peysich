@@ -198,18 +198,18 @@ function Menu({ items, lit, footerLit, compact }: { items: NavEntry[]; lit?: str
     list.scrollTop = Math.max(0, el.offsetTop - list.clientHeight / 2 + el.offsetHeight / 2);
   }, [lit, footerLit]);
   return (
-    <div className="flex h-full flex-col bg-ink text-ink-text">
+    <div className="rail flex h-full flex-col bg-ink text-ink-text">
       <div className="flex items-center gap-1.5 px-2.5 pt-2.5 text-[10px] font-semibold text-ink-text-strong">
-        <LogoMark size={12} variant="light" /> Menu
+        <LogoMark size={12} variant="rail" /> Menu
       </div>
       <div ref={listRef} className={cn("relative flex-1 overflow-hidden px-1.5 pt-1.5", compact ? "text-[9px]" : "text-[10px]")}>
         {groupNav(items).map(([g, ls]) => (
           <div key={g || "core"} className="mb-1">
-            {g && <p className="px-1.5 pb-0.5 font-mono text-[7.5px] uppercase tracking-wider text-ink-text/50">{g}</p>}
+            {g && <p className="px-1.5 pb-0.5 text-[8px] text-ink-quiet">{g}</p>}
             {ls.map((n) => (
               <div key={n.label} ref={lit === n.label ? litRef : undefined}
                 className={cn("relative my-px flex h-4 items-center rounded-full px-1.5 leading-none",
-                lit === n.label ? "bg-ink-active font-bold text-ink-text-strong ring-2 ring-primary" : "")}>
+                lit === n.label ? "bg-ink-active font-bold text-ink-on-active ring-2 ring-primary" : "")}>
                 {n.label}
               </div>
             ))}
@@ -274,15 +274,15 @@ function Screen({ step, items, role, schoolName, mobile }: {
           </div>
         )}
       </div>
-      <div className="flex h-9 items-stretch border-t border-ink-border bg-ink px-0.5 text-[8px] font-medium text-ink-text/70">
+      <div className="rail flex h-9 items-stretch border-t border-ink-border bg-ink px-0.5 text-[8px] font-medium text-ink-quiet">
         {tabs.map((t) => (
           <span key={t} className={cn("flex flex-1 flex-col items-center justify-center rounded-md leading-none",
-            litTab === t && "bg-ink-active text-ink-text-strong ring-2 ring-primary")}>
+            litTab === t && "bg-ink-active text-ink-on-active ring-2 ring-primary")}>
             <span className="mb-0.5 h-2.5 w-2.5 rounded-sm bg-current opacity-60" />{t}
           </span>
         ))}
         <span className={cn("flex flex-1 flex-col items-center justify-center rounded-md leading-none",
-          drawer && "bg-ink-active text-ink-text-strong ring-2 ring-primary")}>
+          drawer && "bg-ink-active text-ink-on-active ring-2 ring-primary")}>
           <MenuIcon size={10} className="mb-0.5" />Menu
         </span>
       </div>

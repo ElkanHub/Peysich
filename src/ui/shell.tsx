@@ -17,7 +17,7 @@ const CORE_NAV: { label: string; href: string; roles: Role[] }[] = [
   { label: "Your SchoolSpec plan", href: "/billing", roles: ["admin"] },
 ];
 
-/** App shell: ink sidebar (nav composed from core + enabled modules — off means
+/** App shell: the menu on the left, paper in light mode and ink in dark (nav composed from core + enabled modules — off means
  *  ABSENT), breadcrumb topbar, mobile drawer. Nothing ever moves. */
 export function Shell({ schoolName, role, userName, modules, badges, logoUrl, avatarUrl, allowedTabs, children }: {
   schoolName: string; role: string; userName: string;

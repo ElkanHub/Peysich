@@ -47,13 +47,12 @@ export const applicantNotes = pgTable("applicant_notes", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [index("apn_applicant").on(t.applicantId)]);
 
-/** Analytics snapshots — one JSON blob per school per day, so dashboards
- *  read a precomputed document instead of scanning live tables. The first
- *  admin visit of the day (or "Refresh now") computes it. */
+/** Not used any more: analytics is worked out live from the records
+ *  (modules/analytics/facts.ts). Kept so nothing has to be migrated. */
 export const analyticsSnapshots = pgTable("analytics_snapshots", {
   schoolId: sid(), day: date("day").notNull(),
   termId: text("term_id"),
-  data: text("data").notNull(), // JSON — see modules/analytics/compute.ts
+  data: text("data").notNull(), // JSON
   computedAt: timestamp("computed_at").notNull().defaultNow(),
 }, (t) => [index("ans_school_day").on(t.schoolId, t.day)]);
 
