@@ -26,7 +26,7 @@ function TourRelaunch() {
   return (
     <button type="button" title="Show me around again"
       onClick={() => window.dispatchEvent(new Event("schoolspec:tour"))}
-      className="flex h-8 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium text-ink-text/60 transition-colors hover:text-ink-text-strong">
+      className="flex h-8 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium text-ink-quiet transition-colors hover:text-ink-text-strong">
       <CircleHelp size={12} /> Show me around
     </button>
   );
@@ -116,13 +116,19 @@ function NavLinks({ items, onNavigate }: { items: NavEntry[]; onNavigate?: () =>
   const pathname = usePathname();
   const groups = groupNav(items);
   const captions = groups.filter(([g]) => g).length > 1; // one lonely group needs no caption
+  // the page you are on is always in sight, even when its place is far down the menu
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const on = box.current?.querySelector<HTMLElement>("[aria-current]"), b = box.current;
+    if (on && b && (on.offsetTop < b.scrollTop || on.offsetTop + on.offsetHeight > b.scrollTop + b.clientHeight)) b.scrollTop = on.offsetTop - b.clientHeight / 2;
+  }, [pathname]);
 
   return (
-    <nav className="flex-1 overflow-y-auto px-3 py-3">
+    <nav ref={box} className="relative flex-1 overflow-y-auto px-3 py-3">
       {groups.map(([g, ls]) => (
         <div key={g || "core"} className="mb-1.5">
           {captions && g && (
-            <p className="px-3 pb-1 pt-2 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-ink-text/50">{g}</p>
+            <p className="px-3 pb-1 pt-2 text-[12px] font-medium text-ink-quiet">{g}</p>
           )}
           <div className="space-y-0.5">
             {ls.map((n) => {
@@ -130,14 +136,14 @@ function NavLinks({ items, onNavigate }: { items: NavEntry[]; onNavigate?: () =>
               const active = isActive(pathname, href);
               const Icon = ICONS[n.label] ?? LayoutDashboard;
               return (
-                <Link key={n.label + href} href={href} onClick={onNavigate} data-tour={n.label}
+                <Link key={n.label + href} href={href} onClick={onNavigate} data-tour={n.label} aria-current={active ? "page" : undefined}
                   className={cn(
                     "group relative flex h-9 items-center gap-3 rounded-full px-3.5 text-[14px] font-medium transition-colors max-lg:h-11 max-lg:text-[15.5px]",
                     active
-                      ? "bg-ink-active font-semibold text-ink-text-strong"
+                      ? "bg-ink-active font-semibold text-ink-on-active"
                       : "text-ink-text hover:bg-ink-2 hover:text-ink-text-strong")}>
                   <Icon size={16} strokeWidth={active ? 2.2 : 1.8}
-                    className={cn("shrink-0", active ? "text-ink-text-strong" : "text-ink-text/70 group-hover:text-ink-text-strong")} />
+                    className={cn("shrink-0", active ? "text-ink-on-active" : "text-ink-quiet group-hover:text-ink-text-strong")} />
                   {n.label}
                   {typeof n.badge === "number" && n.badge > 0 && (
                     <span className="ml-auto rounded-full bg-warning px-1.5 py-0.5 text-[11px] font-bold leading-none text-white"
@@ -164,17 +170,17 @@ function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle 
   find?: boolean;
 }) {
   return (
-    <div className="flex h-full flex-col bg-ink pt-[var(--sat)]">
-      <div className={cn("relative flex items-center gap-2.5 border-b border-ink-border px-4 py-4", picture && "min-h-[5.5rem] items-end overflow-hidden")}>
+    <div className={cn("rail flex h-full flex-col bg-ink", !picture && "border-r border-ink-border pt-[var(--sat)]")}>
+      <div className={cn("relative flex items-center gap-2.5 px-4 py-4", picture ? "rail-ink min-h-[calc(5.5rem+var(--sat))] items-end overflow-hidden bg-ink" : "border-b border-ink-border")}>
         {picture && (
           // eslint-disable-next-line @next/next/no-img-element -- decorative line drawing
           <img src="/spot/drawer-campus.webp" alt="" aria-hidden loading="lazy" decoding="async"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-full w-full object-cover object-bottom opacity-60" />
         )}
-        <LogoMark size={30} variant="light" className="relative" />
+        <LogoMark size={30} variant="rail" className="relative" />
         <div className="relative min-w-0">
           <p className="truncate text-[14px] font-semibold leading-tight text-ink-text-strong">{schoolName}</p>
-          <p className="text-[12px] text-ink-text/60">{subtitle}</p>
+          <p className="text-[12px] text-ink-quiet">{subtitle}</p>
         </div>
       </div>
       {find && (
@@ -187,7 +193,7 @@ function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle 
       <div className="border-t border-ink-border p-3">
         <Link href={accountHref} onClick={onNavigate} data-tour="Account"
           className="flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-ink-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-active text-[12px] font-semibold uppercase text-ink-text-strong">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-active text-[12px] font-semibold uppercase text-ink-on-active">
             {avatarUrl
               // eslint-disable-next-line @next/next/no-img-element
               ? <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
@@ -195,7 +201,7 @@ function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle 
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[14px] font-medium text-ink-text-strong">{userName}</span>
-            <span className="block text-[12px] capitalize text-ink-text/60">{role.replace("_", " ")}</span>
+            <span className="block text-[12px] capitalize text-ink-quiet">{role.replace("_", " ")}</span>
           </span>
         </Link>
         <Link href="/help" onClick={onNavigate}
@@ -210,7 +216,7 @@ function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle 
           <TourRelaunch />
           <ThemeWord />
         </div>
-        <p className="px-2 pt-1 text-[11px] text-ink-text/60 max-lg:hidden">
+        <p className="px-2 pt-1 text-[11px] text-ink-quiet max-lg:hidden">
           <a href="/legal/privacy" className="hover:text-ink-text">Privacy</a> · <a href="/legal/terms" className="hover:text-ink-text">Terms</a>
         </p>
       </div>
@@ -218,7 +224,7 @@ function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle 
   );
 }
 
-const footerBtn = "flex h-8 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium text-ink-text/60 transition-colors hover:text-ink-text-strong";
+const footerBtn = "flex h-8 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium text-ink-quiet transition-colors hover:text-ink-text-strong";
 
 /** Same as SignOutButton, but lands on the account picker (a teacher who is
  *  also a parent). Lives here so the footer can say "Switch account" in full. */
@@ -264,18 +270,18 @@ function BottomTabs({ role, items, openMenu }: { role: string; items: NavEntry[]
   if (tabs.length === 0) return null;
   const cls = "flex h-12 flex-1 flex-col items-center justify-center gap-1 rounded-md text-[11.5px] font-medium leading-none";
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-ink-border bg-ink px-1 pb-[var(--sab)] pt-1 print:hidden lg:hidden">
+    <nav aria-label="Main" className="rail fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-ink-border bg-ink px-1 pb-[var(--sab)] pt-1 print:hidden lg:hidden">
       {tabs.map((t) => {
         const active = isActive(pathname, t.href);
         return (
           <Link key={t.label} href={t.href} data-tour={`tab:${t.label}`} aria-current={active ? "page" : undefined}
-            className={cn(cls, active ? "text-ink-text-strong" : "text-ink-text/70")}>
+            className={cn(cls, active ? "font-semibold text-primary dark:text-ink-text-strong" : "text-ink-quiet")}>
             <t.icon size={20} strokeWidth={active ? 2.2 : 1.8} />
             {t.label}
           </Link>
         );
       })}
-      <button type="button" onClick={openMenu} className={cn(cls, "text-ink-text/70")}>
+      <button type="button" onClick={openMenu} className={cn(cls, "text-ink-quiet")}>
         <Menu size={20} strokeWidth={1.8} />
         Menu
       </button>
@@ -410,7 +416,7 @@ export function AppNav(props: { schoolName: string; role: string; userName: stri
           : <LogoMark size={26} variant="light" className="shrink-0" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-semibold leading-tight text-ink-text-strong">{props.schoolName}</span>
-          <span className="block truncate text-[11.5px] capitalize leading-tight text-ink-text/60">{props.role.replace("_", " ")}</span>
+          <span className="block truncate text-[11.5px] capitalize leading-tight text-ink-quiet">{props.role.replace("_", " ")}</span>
         </span>
         {TABS[props.role] && (
           <button type="button" onClick={openFinder} className="flex h-10 shrink-0 items-center gap-1.5 rounded-md px-2 text-[14px] font-medium text-ink-text hover:bg-ink-2">
@@ -429,7 +435,7 @@ export function AppNav(props: { schoolName: string; role: string; userName: stri
           </Link>
         )}
         <Link href={props.accountHref ?? "/account"} aria-label="My account"
-          className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-active text-[12px] font-semibold uppercase text-ink-text-strong">
+          className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-active text-[12px] font-semibold uppercase text-ink-on-active">
           {props.avatarUrl
             // eslint-disable-next-line @next/next/no-img-element
             ? <img src={props.avatarUrl} alt="" className="h-full w-full object-cover" />

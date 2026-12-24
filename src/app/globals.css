@@ -39,6 +39,11 @@
   --ink-text: #d8c9d4;
   --ink-text-strong: #ffffff;
   --ink-active: #45253c;
+  --ink-on-active: #ffffff;
+  --ink-quiet: #a394a0;          /* captions and small links on the ink */
+  /* a figure's own line and bars (charts). One blue, so it is never taken for
+     good, bad or the school's colour */
+  --data: #2f6fb0;
 
   /* status — fixed for every school, forever; container + paired text */
   --primary: var(--brand);
@@ -67,6 +72,25 @@
   --shadow-lg: 0 12px 32px -8px rgb(43 10 28 / 0.18);
 }
 
+/* ── the menu in light mode: warm paper instead of ink. Same roles, so nothing
+   inside it knows; dark mode keeps the ink. The page you are on is marked in the
+   school's own colour. (The phone's top bar stays ink: an installed iPhone app
+   writes the clock over it in white.) ── */
+:root:not(.dark) .rail {
+  --ink: #fcfafb;
+  --ink-2: #f1ebef;
+  --ink-border: #e4dce2;
+  --ink-text: #453d46;
+  --ink-text-strong: #191419;
+  --ink-active: var(--brand-container);
+  --ink-on-active: var(--on-brand-container);
+  --ink-quiet: #6f6671;
+}
+/* the drawer's head on a phone sits under that same white clock: ink again */
+:root:not(.dark) .rail .rail-ink {
+  --ink: #1a1218; --ink-2: #251a23; --ink-text: #d8c9d4; --ink-text-strong: #ffffff; --ink-quiet: #a394a0;
+}
+
 /* ── dark mode: warm near-black; the ink rail and the papers stay as they
    are. Status lightens so it holds on its dark containers. ── */
 .dark {
@@ -89,6 +113,7 @@
   --warning-soft: #3d2a10;
   --danger: #ef6660;
   --danger-soft: #4a1513;
+  --data: #5b9be0;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 2px 8px -2px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-lg: 0 12px 32px -8px rgb(0 0 0 / 0.6);
@@ -118,6 +143,9 @@
   --color-ink-text: var(--ink-text);
   --color-ink-text-strong: var(--ink-text-strong);
   --color-ink-active: var(--ink-active);
+  --color-ink-on-active: var(--ink-on-active);
+  --color-ink-quiet: var(--ink-quiet);
+  --color-data: var(--data);
   --color-kraft: var(--kraft);
   --color-on-kraft: var(--on-kraft);
   --color-ring: var(--ring);
@@ -266,6 +294,11 @@ table, [data-nums] { font-variant-numeric: tabular-nums; }
      with the scrollbar hidden. On wider screens the same row wraps. */
   .chip-row { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; -ms-overflow-style: none; padding-bottom: 2px; }
   .chip-row::-webkit-scrollbar { display: none; }
+  /* a row of tabs too long for the screen: tighter, and it fades at the edge
+     where there are more, so nobody thinks the last one showing is the last */
+  .tab-row { gap: 0; padding-right: 28px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+  .tab-row::-webkit-scrollbar { display: none; }
+  .tab-row > * { flex: none; padding-left: 11px; padding-right: 11px; }
   .chip-row > * { flex: none; scroll-snap-align: start; white-space: nowrap; }
 
   /* a DataTable without phone rows: each row becomes a card of "Header:

@@ -2,12 +2,13 @@ import { MARK_VIEWBOX, MARK_BODY, MARK_WEDGE_TOP, MARK_WEDGE_BOTTOM, WINE, INK }
 
 /** SchoolSpec brand mark — a stepped S with two wine wedges. `variant="light"`
  *  (white body) for dark surfaces, `variant="dark"` (near-black body) for
- *  light surfaces, `variant="auto"` follows the canvas; the wine never changes. */
+ *  light surfaces, `variant="auto"` follows the canvas,
+ *  `variant="rail"` the menu it sits in; the wine never changes. */
 export function LogoMark({ size = 28, variant = "dark", className }: {
-  size?: number; variant?: "light" | "dark" | "auto"; className?: string;
+  size?: number; variant?: "light" | "dark" | "auto" | "rail"; className?: string;
 }) {
   const body = variant === "light" ? "#FFFFFF"
-    : variant === "auto" ? "var(--foreground)" : "#0A0A0A";
+    : variant === "rail" ? "var(--ink-text-strong)" : variant === "auto" ? "var(--foreground)" : "#0A0A0A";
   return (
     <svg width={size} height={size} viewBox={MARK_VIEWBOX} fill="none"
       className={className} aria-hidden>

@@ -134,7 +134,7 @@ export function Tabs({ tabs, active }: {
 }) {
   const seg = tabs.length <= 4;
   return (
-    <div className={cn("mb-5 flex gap-1 overflow-x-auto border-b border-border",
+    <div className={cn("mb-5 flex gap-1 overflow-x-auto border-b border-border", !seg && "tab-row",
       seg && "max-md:rounded-lg max-md:border-0 max-md:bg-muted max-md:p-1 max-md:gap-0.5")}>
       {tabs.map((t) => (
         <SoftLink key={t.key} href={t.href}

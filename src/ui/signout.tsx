@@ -22,7 +22,7 @@ export function SignOutButton() {
         await authClient.signOut();
         window.location.href = "/sign-in";
       }}
-      className="flex items-center gap-1.5 text-[12px] font-medium text-ink-text/60 transition-colors hover:text-ink-text-strong">
+      className="flex items-center gap-1.5 text-[12px] font-medium text-ink-quiet transition-colors hover:text-ink-text-strong">
       <LogOut size={12} /> Sign out
     </button>
   );
@@ -38,7 +38,7 @@ export function SwitchAccountButton() {
         await authClient.signOut();
         window.location.href = "/sign-in?switch=1";
       }}
-      className="flex items-center gap-1.5 text-[12px] font-medium text-ink-text/60 transition-colors hover:text-ink-text-strong">
+      className="flex items-center gap-1.5 text-[12px] font-medium text-ink-quiet transition-colors hover:text-ink-text-strong">
       <ArrowLeftRight size={12} /> Switch
     </button>
   );
