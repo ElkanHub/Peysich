@@ -19,7 +19,7 @@ export type Ctx = {
 };
 
 /** Tabs that never need a grant: the dashboard, own account, block page. */
-const OPEN_TABS = new Set(["", "account", "no-access", "go", "help", "archives"]);
+const OPEN_TABS = new Set(["", "account", "no-access", "go", "help", "archives", "find"]);
 
 /** Which tab this request is for — first segment after any /s/{slug}. */
 async function requestTab(slug: string) {
@@ -55,7 +55,7 @@ export const requireSchool = cache(async (slug: string, roles?: string[]): Promi
 /** Same gate + module check, for module pages/actions. */
 export async function requireModule(slug: string, moduleKey: string, roles?: string[]) {
   const ctx = await requireSchool(slug, roles);
-  if (!ctx.modules.has(moduleKey)) redirect(".");
+  if (!ctx.modules.has(moduleKey)) redirect(`/no-access?m=${encodeURIComponent(moduleKey)}`);
   return ctx;
 }
 
@@ -90,7 +90,8 @@ export async function getTeacherScope(schoolId: string, userId: string) {
     }
     if (S.modeBySection.get(S.sectionOfClass(c)) !== "class_teacher") {
       for (const sid of S.effectiveSubjectIds(c.id)) {
-        if (S.poolFor(c.id, sid).some((p) => p.staffId === me.id))
+        // the pool from their profile, or this exact class given to them by name on the allocations screen
+        if (S.poolFor(c.id, sid).some((p) => p.staffId === me.id) || S.teacherFor(c.id, sid) === me.id)
           cells.push({ classId: c.id, subjectId: sid });
       }
     }

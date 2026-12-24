@@ -21,7 +21,7 @@ export default async function Promotion({ params }: { params: Promise<{ school: 
     <div className="max-w-2xl">
       <PageHeader title="Close the year" sub="Moves every class up and sets the next year's dates" />
       <Empty state="waiting" title="Not yet" hint={end.why}
-        action={<Link href={end.go === "settings" ? "/settings" : "/"} className={btnCls}>{end.go === "settings" ? "Set the dates" : "Go to Home"}</Link>} />
+        action={<Link href={end.go === "settings" ? "/settings?s=calendar" : "/"} className={btnCls}>{end.go === "settings" ? "Set the dates" : "Go to Home"}</Link>} />
     </div>
   );
   const suggested = nextYearDates((await listTerms(school.id)).filter((t) => t.yearId === end.year.id));
@@ -67,7 +67,7 @@ export default async function Promotion({ params }: { params: Promise<{ school: 
           <div className="flex flex-wrap items-end justify-between gap-3">
             {end.next ? <p className="text-[17px] font-semibold">{end.year.name} → {end.next.name}</p> : (
               <Field label="New academic year">
-                <input name="yearName" defaultValue={yearLabel} className={inputCls + " w-44"} />
+                <input name="yearName" defaultValue={yearLabel} className={inputCls + " !w-44"} />
               </Field>
             )}
             <p className="max-w-sm text-[14px] text-muted-foreground">

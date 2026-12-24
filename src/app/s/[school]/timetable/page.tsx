@@ -6,8 +6,10 @@ import {
   getStructure, SECTIONS, SECTION_LABELS, DAYS, DAY_LABELS, fmtMin,
   type Day, type Section, type Structure,
 } from "@/core/academics";
-import { PageHeader, Empty, btnGhostCls } from "@/ui/kit";
-import { SlotEditor } from "./slot-editor";
+import { PageHeader, Empty, Tabs, btnGhostCls } from "@/ui/kit";
+import { SlotEditor, SlotOpener } from "./slot-editor";
+import { SoftLink } from "@/ui/soft-link";
+import { cn } from "@/lib/utils";
 
 /** Non-teaching periods are written as words — "Break", "Assembly" — with
  *  the emoji as decoration only. */
@@ -33,8 +35,8 @@ const KIND_TINT: Record<string, string> = {
 };
 
 /** One class's week: rows = days, columns = the section's period slots. */
-function ClassGrid({ S, slug, classId, base, sel, canEdit, focusSubjectId }: {
-  S: Structure; slug: string; classId: string; base: string; sel?: string;
+function ClassGrid({ S, slug, classId, base, sel, canEdit, focusSubjectId, day }: {
+  S: Structure; slug: string; classId: string; base: string; sel?: string; day: Day;
   canEdit: boolean; focusSubjectId?: string;
 }) {
   const cls = S.classById.get(classId);
@@ -57,7 +59,27 @@ function ClassGrid({ S, slug, classId, base, sel, canEdit, focusSubjectId }: {
   const nextEmptyAfter = (k: string) => order.slice(order.indexOf(k) + 1).find((x) => !at.has(x)) ?? null;
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <>
+    <DayPick day={day} href={(d) => `${base}&d=${d}`} />
+    <ol className="divide-y divide-border overflow-hidden rounded-lg bg-card shadow-[var(--shadow-sm)] md:hidden">
+      {slots.map((sl) => {
+        const e = at.get(`${day}:${sl.id}`), tid = e ? S.teacherFor(classId, e.subjectId, e.teacherId) : null;
+        return (
+          <li key={sl.id} className={cn("flex min-h-14 items-center gap-3 px-4 py-2", sl.kind !== "teaching" && "min-h-10 bg-muted/50 text-muted-foreground")}>
+            <span className="w-12 shrink-0 text-[14px] text-muted-foreground" data-nums="">{fmtMin(sl.startMin)}</span>
+            {sl.kind !== "teaching" ? <span className="text-[14.5px]">{sl.name}</span> : (
+              <span className="min-w-0 flex-1">
+                <span className={cn("block truncate text-[15.5px] leading-tight", e ? "font-semibold" : "text-muted-foreground")}>{e ? S.subjectById.get(e.subjectId)?.name : canEdit ? "Empty" : "No lesson"}</span>
+                {e && <span className="block truncate text-[13.5px] text-muted-foreground">{tid ? S.staffById.get(tid)?.name : "No teacher yet"}</span>}
+              </span>
+            )}
+            {sl.kind === "teaching" && canEdit && <SlotOpener slot={`${day}:${sl.id}`} label={e ? "Change" : "Add"} />}
+          </li>
+        );
+      })}
+      {slots.length === 0 && <li className="px-4 py-4 text-[15px] text-muted-foreground">The school day has no periods yet.{canEdit && <> <Link href="/settings/timetable" className="font-medium text-primary">Set them up</Link></>}</li>}
+    </ol>
+    <div className="overflow-x-auto rounded-lg border border-border max-md:hidden">
       <table className="w-full border-collapse text-[13px]">
         <thead>
           <tr className="bg-muted/60">
@@ -86,7 +108,7 @@ function ClassGrid({ S, slug, classId, base, sel, canEdit, focusSubjectId }: {
                   return tid ? S.staffById.get(tid)?.name ?? null : null;
                 })() : null;
                 const cell = canEdit ? (
-                  <SlotEditor slug={slug} classId={classId} day={d} slotId={sl.id} base={base}
+                  <SlotEditor slug={slug} classId={classId} day={d} slotId={sl.id} base={base} when={`${DAY_LABELS[d]}, ${fmtMin(sl.startMin)} to ${fmtMin(sl.endMin)}`}
                     label={e ? abbr(S.subjectById.get(e.subjectId)?.name ?? "?") : null}
                     subjects={gridSubjects} nextEmpty={nextEmptyAfter(`${d}:${sl.id}`)}
                     entry={e ? {
@@ -121,6 +143,17 @@ function ClassGrid({ S, slug, classId, base, sel, canEdit, focusSubjectId }: {
         </tbody>
       </table>
     </div>
+    </>
+  );
+}
+
+/** Monday to Friday, for the one-day lists a phone gets. */
+function DayPick({ day, href }: { day: Day; href: (d: Day) => string }) {
+  return (
+    <nav aria-label="Day" className="mb-3 grid grid-cols-5 gap-1 rounded-lg bg-muted p-1 md:hidden">
+      {DAYS.map((d) => <SoftLink key={d} href={href(d)} aria-current={d === day ? "true" : undefined}
+        className={cn("flex min-h-10 items-center justify-center rounded-md text-[14.5px] font-medium", d === day ? "bg-card shadow-[var(--shadow-sm)]" : "text-muted-foreground")}>{DAY_LABELS[d].slice(0, 3)}</SoftLink>)}
+    </nav>
   );
 }
 
@@ -160,11 +193,14 @@ export default async function Timetable({ params, searchParams }: {
 
   const clashes = isAdmin ? S.findClashes() : [];
 
+  const todayIdx = new Date(schoolToday(school) + "T12:00:00Z").getUTCDay() - 1;
+  const day = (DAYS.includes(sp.d as Day) ? sp.d : DAYS[todayIdx >= 0 && todayIdx < 5 ? todayIdx : 0]) as Day;
+
   // ── shared bits ──
   const header = (
     <>
       <PageHeader title="Timetable"
-        sub={isAdmin ? "Tap any period to add or change a lesson — the teacher follows who teaches what." : "Tap any period for its details."} />
+        sub={isAdmin ? "Tap a period to add or change a lesson." : user.role === "teacher" ? "Your lessons, and your classes' week." : "The week's lessons."} />
       {clashes.length > 0 && (
         <div className="mb-4 rounded-lg border border-danger/40 bg-danger/5 px-4 py-3 text-sm">
           <p className="font-semibold text-danger">⚠ {clashes.length} timetable clash{clashes.length === 1 ? "" : "es"}</p>
@@ -181,14 +217,7 @@ export default async function Timetable({ params, searchParams }: {
         </div>
       )}
       {tabs.length > 1 && (
-        <div className="chip-row mb-5 flex gap-2">
-          {tabs.map((v) => (
-            <Link key={v} href={`?view=${v}`}
-              className={`rounded-md border px-3.5 py-1.5 text-sm font-medium capitalize ${v === view ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
-              {v === "level" ? "Level" : v} timetable
-            </Link>
-          ))}
-        </div>
+        <Tabs active={view} tabs={tabs.map((v) => ({ key: v, label: { class: "Class", teacher: isAdmin ? "Teacher" : "My lessons", subject: "Subject", level: "Level" }[v], href: `?view=${v}` }))} />
       )}
     </>
   );
@@ -196,7 +225,7 @@ export default async function Timetable({ params, searchParams }: {
   /* ═══ CLASS VIEW ═══ */
   if (view === "class") {
     const active = visibleClasses.find((c) => c.id === sp.c) ?? visibleClasses[0];
-    if (!active) return <div>{header}<Empty title="No timetable yet" hint="No classes are linked to your account." /></div>;
+    if (!active) return <div>{header}<Empty title="No timetable yet" hint="Your account has no class yet. Ask the office." /></div>;
     const base = `?view=class&c=${active.id}`;
     const mode = S.modeBySection.get(S.sectionOfClass(active));
 
@@ -206,15 +235,15 @@ export default async function Timetable({ params, searchParams }: {
         <div className="chip-row mb-4 flex flex-wrap gap-1.5">
           {visibleClasses.map((c) => (
             <Link key={c.id} href={`?view=class&c=${c.id}`}
-              className={`rounded-md border px-2.5 py-1 text-[13.5px] font-medium ${c.id === active.id ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
+              className={`inline-flex min-h-9 items-center rounded-md border px-3 text-[14px] font-medium ${c.id === active.id ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
               {c.name}
             </Link>
           ))}
         </div>
-        <ClassGrid S={S} slug={slug} classId={active.id} base={base} sel={sp.sel} canEdit={isAdmin} />
+        <ClassGrid S={S} slug={slug} classId={active.id} base={base} sel={sp.sel} canEdit={isAdmin} day={day} />
         {mode === "class_teacher" && (
           <p className="mt-2 text-[13px] text-muted-foreground">
-            {SECTION_LABELS[S.sectionOfClass(active)]} runs in class-teacher mode — every lesson here is taught by the class teacher.
+            {SECTION_LABELS[S.sectionOfClass(active)]} has one teacher for each class, so every lesson here is the class teacher&apos;s.
           </p>
         )}
       </div>
@@ -227,7 +256,7 @@ export default async function Timetable({ params, searchParams }: {
     const activeTeacher = isAdmin
       ? (teachers.find((t) => t.id === sp.t) ?? teachers[0])
       : S.staffById.get(selfStaffId ?? "");
-    if (!activeTeacher) return <div>{header}<Empty title="No staff record" hint="Your login isn't linked to a staff record yet — ask your admin." /></div>;
+    if (!activeTeacher) return <div>{header}<Empty title="No staff record" hint="Your login is not joined to your staff record yet. Ask the head." /></div>;
 
     const myEntries = S.entries.filter((e) => S.teacherFor(e.classId, e.subjectId, e.teacherId) === activeTeacher.id);
     const mySections = [...new Set(myEntries.map((e) => {
@@ -246,20 +275,35 @@ export default async function Timetable({ params, searchParams }: {
           <div className="chip-row mb-4 flex flex-wrap gap-1.5">
             {teachers.map((t) => (
               <Link key={t.id} href={`?view=teacher&t=${t.id}`}
-                className={`rounded-md border px-2.5 py-1 text-[13.5px] font-medium ${t.id === activeTeacher.id ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
+                className={`inline-flex min-h-9 items-center rounded-md border px-3 text-[14px] font-medium ${t.id === activeTeacher.id ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
                 {t.name}
               </Link>
             ))}
           </div>
         )}
         <p className="mb-3 text-sm text-muted-foreground">
-          <b className="text-foreground">{activeTeacher.name}</b> · <span data-nums="">{periodsPerWeek}</span> period{periodsPerWeek === 1 ? "" : "s"} a week — green slots are free.
+          <b className="text-foreground">{activeTeacher.name}</b>, <span data-nums="">{periodsPerWeek}</span> lesson{periodsPerWeek === 1 ? "" : "s"} a week<span className="max-md:hidden">. Green is free time</span>
         </p>
         {mySections.length === 0 && <Empty title="No lessons yet" hint="Nothing on the timetable is taught by this teacher — add lessons on a class timetable, or check who teaches what." />}
+        {mySections.length > 0 && <DayPick day={day} href={(d) => `?view=teacher${isAdmin ? `&t=${activeTeacher.id}` : ""}&d=${d}`} />}
+        {mySections.length > 0 && (() => {
+          const mine = myEntries.filter((e) => e.day === day).map((e) => ({ e, sl: S.slotById.get(e.slotId)! })).filter((x) => x.sl).sort((a, b) => a.sl.startMin - b.sl.startMin);
+          return (
+            <ol className="divide-y divide-border overflow-hidden rounded-lg bg-card shadow-[var(--shadow-sm)] md:hidden">
+              {mine.map(({ e, sl }) => (
+                <li key={e.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
+                  <span className="w-12 shrink-0 text-[14px] text-muted-foreground" data-nums="">{fmtMin(sl.startMin)}</span>
+                  <span className="min-w-0"><span className="block truncate text-[15.5px] font-semibold leading-tight">{S.classById.get(e.classId)?.name}</span><span className="block truncate text-[13.5px] text-muted-foreground">{S.subjectById.get(e.subjectId)?.name}, until {fmtMin(sl.endMin)}</span></span>
+                </li>
+              ))}
+              {mine.length === 0 && <li className="px-4 py-4 text-[15px] text-muted-foreground">No lessons on {DAY_LABELS[day]}.</li>}
+            </ol>
+          );
+        })()}
         {mySections.map((section) => {
           const slots = S.slotsBySection(section);
           return (
-            <div key={section} className="mb-6">
+            <div key={section} className="mb-6 max-md:hidden">
               {mySections.length > 1 && <h2 className="mb-2 text-sm font-semibold">{SECTION_LABELS[section]} day</h2>}
               <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full border-collapse text-[13px]">
@@ -314,7 +358,7 @@ export default async function Timetable({ params, searchParams }: {
   if (view === "subject") {
     const subs = S.subjects.sort((a, b) => a.name.localeCompare(b.name));
     const activeSub = subs.find((s) => s.id === sp.sub) ?? subs[0];
-    if (!activeSub) return <div>{header}<Empty title="No subjects yet" hint="Add subjects under Settings first." /></div>;
+    if (!activeSub) return <div>{header}<Empty title="No subjects yet" hint="Add subjects under School settings first." /></div>;
     const takers = visibleClasses.filter((c) => S.effectiveSubjectIds(c.id).includes(activeSub.id));
     const activeCls = takers.find((c) => c.id === sp.c) ?? takers[0];
     const idx = activeCls ? takers.findIndex((c) => c.id === activeCls.id) : -1;
@@ -330,13 +374,13 @@ export default async function Timetable({ params, searchParams }: {
         <div className="chip-row mb-4 flex flex-wrap gap-1.5">
           {subs.map((s) => (
             <Link key={s.id} href={`?view=subject&sub=${s.id}`}
-              className={`rounded-md border px-2.5 py-1 text-[13.5px] font-medium ${s.id === activeSub.id ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
+              className={`inline-flex min-h-9 items-center rounded-md border px-3 text-[14px] font-medium ${s.id === activeSub.id ? "border-primary/40 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
               {s.name}
             </Link>
           ))}
         </div>
         {!activeCls ? (
-          <Empty title={`No class takes ${activeSub.name}`} hint="Add it to a section's subject set under Settings → Day plan & subjects." />
+          <Empty title={`No class takes ${activeSub.name}`} hint="Tick it under School settings, The school day." />
         ) : (
           <>
             <div className="mb-3 flex items-center justify-between">
@@ -349,7 +393,7 @@ export default async function Timetable({ params, searchParams }: {
               <Link href={`?view=subject&sub=${activeSub.id}&c=${next?.id}`} className={btnGhostCls}>{next?.name} ›</Link>
             </div>
             <ClassGrid S={S} slug={slug} classId={activeCls.id} base={`?view=subject&sub=${activeSub.id}&c=${activeCls.id}`}
-              sel={sp.sel} canEdit={isAdmin} focusSubjectId={activeSub.id} />
+              day={day} sel={sp.sel} canEdit={isAdmin} focusSubjectId={activeSub.id} />
             <div className="mt-4 flex flex-wrap gap-2">
               {takers.map((c) => (
                 <Link key={c.id} href={`?view=subject&sub=${activeSub.id}&c=${c.id}`}
@@ -366,8 +410,6 @@ export default async function Timetable({ params, searchParams }: {
 
   /* ═══ LEVEL VIEW (admin): whole section, one day ═══ */
   const section = (SECTIONS.includes(sp.sec as Section) ? sp.sec : "primary") as Section;
-  const todayIdx = new Date(schoolToday(school) + "T12:00:00Z").getUTCDay() - 1;
-  const day = (DAYS.includes(sp.d as Day) ? sp.d : DAYS[todayIdx >= 0 && todayIdx < 5 ? todayIdx : 0]) as Day;
   const secClasses = visibleClasses.filter((c) => S.sectionOfClass(c) === section);
   const slots = S.slotsBySection(section);
   const entryAt = new Map(S.entries.filter((e) => e.day === day).map((e) => [`${e.classId}:${e.slotId}`, e]));
@@ -391,7 +433,7 @@ export default async function Timetable({ params, searchParams }: {
         ))}
       </div>
       {secClasses.length === 0 ? (
-        <Empty title={`No classes in ${SECTION_LABELS[section]}`} hint="Add levels & classes under Settings → Academic structure." />
+        <Empty title={`No classes in ${SECTION_LABELS[section]}`} hint="Add classes under School settings." />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full border-collapse text-[13px]">

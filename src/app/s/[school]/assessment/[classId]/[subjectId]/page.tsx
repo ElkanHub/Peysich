@@ -6,7 +6,7 @@ import { componentScores, scoreSheets, scorePublications, gradingSchemes, studen
 import { requireModule, getCurrentTerm, getTeacherScope } from "@/core/school-context";
 import { getStructure } from "@/core/academics";
 import { PageHeader } from "@/ui/kit";
-import { Sheet, UnlockDisclosure, plainName, type SheetComp } from "./sheet";
+import { Sheet, UnlockDisclosure, type SheetComp } from "./sheet";
 
 const ERR: Record<string, string> = {
   closed: "This term is closed — scores can no longer change.",
@@ -78,7 +78,8 @@ export default async function ScorePage({ params, searchParams }: {
   return (
     <div>
       <PageHeader title={`${cls.name} · ${sub.name}`}
-        sub={`${term.name} · ${roster.length} pupils · ${comps.map((c) => `${plainName(c.name)} counts for ${c.weight}`).join(" + ")} = 100`} />
+back={{ href: isTeacher ? "/assessment" : `/assessment?c=${classId}`, label: isTeacher ? "Scores" : cls.name }}
+        sub={`${roster.length} children, ${term.name}.`} />
 
       {sp.err && ERR[sp.err] && (
         <p className="mb-4 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{ERR[sp.err]}</p>

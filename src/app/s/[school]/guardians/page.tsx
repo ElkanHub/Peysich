@@ -66,25 +66,25 @@ export default async function Guardians({ params, searchParams }: {
 
   return (
     <div className="max-w-4xl">
-      <PageHeader title="Parents" sub={`${n} shown`} />
+      <PageHeader title="Parents" sub={`${n} famil${Number(n) === 1 ? "y" : "ies"}, and how to reach them.`} />
 
       <StatStrip cols={3}>
-        <Stat label="Portal users" value={String(tally("portal"))} tone="success" />
-        <Stat label="Phone-only" value={String(tally("phone"))} tone={tally("phone") ? "warning" : undefined} />
-        <Stat label="SMS" value={String(tally("sms"))} />
+        <Stat label="Use the app" value={String(tally("portal"))} />
+        <Stat label="Want a call" value={String(tally("phone"))} />
+        <Stat label="Want SMS" value={String(tally("sms"))} />
       </StatStrip>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchBox placeholder="Name or phone…" />
         <Filters current={{ show: sp.show, reach: sp.reach }} filters={[
-          { name: "show", allLabel: "With active children", options: [{ value: "all", label: "All parents" }, { value: "inactive", label: "No active children" }] },
-          { name: "reach", allLabel: "Any contact method", options: [{ value: "phone", label: "Phone-only" }, { value: "sms", label: "SMS" }, { value: "portal", label: "Portal" }] },
+          { name: "show", allLabel: "With a child here", options: [{ value: "all", label: "All parents" }, { value: "inactive", label: "No child here now" }] },
+          { name: "reach", allLabel: "Any way", options: [{ value: "phone", label: "Want a call" }, { value: "sms", label: "Want SMS" }, { value: "portal", label: "Use the app" }] },
         ]} />
       </div>
 
       {rows.length === 0 ? (
-        <Empty art="empty-search" title="No guardians found"
-          hint="Guardians are created during admission and stay linked to every child of theirs." />
+        <Empty art="empty-search" title="No parents here"
+          hint="A parent is added together with their child. Try another name, or add a child first." />
       ) : (<>
         <RowList className="md:hidden">
           {rows.map((g) => {
@@ -94,16 +94,12 @@ export default async function Guardians({ params, searchParams }: {
               <Row key={g.id} href={`/guardians/${g.id}`}
                 lead={g.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
                 title={g.name}
-                sub={<>{active.map((k) => `${k.firstName} (${k.className ?? "—"})`).join(", ") || <span className="capitalize">{g.relation}</span>} · <span data-nums="">{g.phone}</span></>}
-                trailing={<>
-                  {g.userId ? <Badge tone="success">portal</Badge> : <Badge tone={g.contactPref === "sms" ? "default" : "warning"}>{g.contactPref === "sms" ? "SMS" : "phone"}</Badge>}
-                  <span className="text-faint">›</span>
-                </>} />
+                sub={<>{active.map((k) => `${k.firstName} (${k.className ?? "—"})`).join(", ") || <span className="capitalize">{g.relation}</span>} · <span data-nums="">{g.phone}</span></>} />
             );
           })}
         </RowList>
         <div className="max-md:hidden">
-        <DataTable head={["Guardian", "Reach them", "Children", "Portal", ""]}>
+        <DataTable head={["Parent", "Phone", "Children", "Login", ""]}>
           {rows.map((g) => {
             const kids = kidsOf.get(g.id) ?? [];
             const active = kids.filter((k) => k.status === "active");
@@ -128,7 +124,7 @@ export default async function Guardians({ params, searchParams }: {
                     : <span className="text-[14px]">
                         {active.map((k) => `${k.firstName} (${k.className ?? "—"})`).join(", ")}
                         {kids.length > active.length &&
-                          <span className="text-muted-foreground"> +{kids.length - active.length} left/alumni</span>}
+                          <span className="text-muted-foreground"> +{kids.length - active.length} left</span>}
                       </span>}
                 </Td>
                 <Td>{g.userId

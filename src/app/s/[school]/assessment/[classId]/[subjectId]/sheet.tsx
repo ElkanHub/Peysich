@@ -6,6 +6,7 @@ import { lockColumn, saveMark, setOutOf, type CellResult } from "../../actions";
 import { ConfirmButton } from "@/ui/confirm";
 import { btnCls, btnGhostCls } from "@/ui/kit";
 import { cn } from "@/lib/utils";
+import { plainName } from "./plain-name";
 
 export type SheetComp = {
   id: string; name: string; weight: number; isExam: boolean;
@@ -15,8 +16,6 @@ type Cell = { raw: number; absent: boolean };
 type RowStatus = "saving" | "saved" | "error";
 
 const DID_NOT_WRITE = new Set(["-", "–", "a", "abs", "absent"]);
-/** School-configured names, in the teacher's words where the audit asked. */
-export const plainName = (name: string) => name.replace(/^C\.?A\.?(?=\s|$)/i, "Class work");
 
 /** The live score sheet. Every mark saves itself as it is typed (one server
  *  call per cell, debounced; blur or Enter saves at once). Conversion happens
@@ -45,6 +44,10 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
   const [started, setStarted] = useState<Set<string>>(() => new Set(comps.filter((c) => c.started).map((c) => c.id)));
   const [starting, setStarting] = useState<string | null>(null);
   const [panelFor, setPanelFor] = useState<string | null>(null);
+  // a phone shows one test at a time: the first one this person can still fill in
+  const [col, setCol] = useState(() => (comps.find((c) => c.editable && c.started && roster.some((r) => !initial[`${c.id}_${r.id}`]))
+    ?? comps.find((c) => c.editable) ?? comps.at(-1))?.id ?? "");
+  const only = (cid: string) => (cid === col ? "" : "max-md:hidden");
 
   const savedRef = useRef<Record<string, string>>({ ...cells });
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -114,7 +117,10 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
   };
   const toStart = comps.filter((c) => c.editable && !started.has(c.id));
   const starting_ = toStart.find((c) => c.id === panelFor) ?? toStart[0];
-  const [startValue, setStartValue] = useState(String(lastOutOf));
+  // an exam is usually out of 100; a class test usually like the one before it
+  const [startFor, setStartFor] = useState<Record<string, string>>({});
+  const startValue = starting_ ? startFor[starting_.id] ?? String(starting_.isExam ? 100 : lastOutOf) : "";
+  const setStartValue = (v: string) => { if (starting_) setStartFor((s) => ({ ...s, [starting_.id]: v })); };
 
   const rows = useMemo(() => roster.map((r) => {
     const entries = comps.map((c) => check(c.id, cells[`${c.id}_${r.id}`] ?? "").cell);
@@ -133,18 +139,32 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
 
   return (
     <div>
+      {comps.length > 1 && (
+        <nav aria-label="Test" className={cn("mb-4 gap-2 md:hidden", comps.length > 4 ? "chip-row flex" : "grid")} style={comps.length > 4 ? undefined : { gridTemplateColumns: `repeat(${comps.length}, minmax(0, 1fr))` }}>
+          {comps.map((c) => {
+            const n = roster.filter((r) => check(c.id, cells[`${c.id}_${r.id}`] ?? "").cell).length, full = roster.length > 0 && n === roster.length;
+            return (
+              <button key={c.id} type="button" onClick={() => { setCol(c.id); if (c.editable && !started.has(c.id)) setPanelFor(c.id); }} aria-pressed={c.id === col}
+                className={cn("flex min-h-13 min-w-0 flex-col justify-center rounded-md border px-2.5 text-left", c.id === col ? "border-transparent bg-primary text-primary-foreground" : "border-border bg-card")}>
+                <span className="truncate text-[14px] font-semibold leading-tight">{c.isExam ? "Exam" : plainName(c.name).replace(/^Class test/i, "Test")}</span>
+                <span className="text-[12.5px] leading-tight opacity-80" data-nums="">{full ? "All in ✓" : n ? `${n} of ${roster.length}` : "None yet"}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
       {starting_ && (
-        <form className="mb-4 rounded-lg border border-primary/40 bg-brand-soft/30 p-4"
+        <form className={cn("mb-4 rounded-lg border border-primary/40 bg-brand-soft p-4", starting_.id !== col && "max-md:hidden")}
           onSubmit={async (e) => {
             e.preventDefault(); setStarting(starting_.id);
             if (await saveOutOf(starting_.id, startValue)) {
-              setStarted((s) => new Set(s).add(starting_.id)); setPanelFor(null);
+              setStarted((s) => new Set(s).add(starting_.id)); setCol(starting_.id); setPanelFor(null);
             }
             setStarting(null);
           }}>
           <p className="text-[15px] font-semibold">Start {plainName(starting_.name)}</p>
           <label className="mt-2 flex flex-wrap items-center gap-2 text-[15px]">
-            This test was marked out of
+            {starting_.isExam ? "The exam" : "This test"} was marked out of
             <input value={startValue} onChange={(e) => setStartValue(e.target.value)} autoFocus
               type="number" min={1} step={1} inputMode="numeric" required
               className="h-11 w-24 rounded-md border border-border bg-card px-2 text-center text-[18px] font-semibold" data-nums="" />
@@ -154,7 +174,7 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
           </label>
           {ooErr[starting_.id] && <p className="mt-2 text-[14px] text-danger">{ooErr[starting_.id]}</p>}
           {toStart.length > 1 && (
-            <p className="mt-2 text-[13px] text-muted-foreground">
+            <p className="max-md:hidden mt-2 text-[13px] text-muted-foreground">
               Not started yet:{" "}
               {toStart.map((c) => (
                 <button key={c.id} type="button" onClick={() => setPanelFor(c.id)}
@@ -167,7 +187,7 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
         </form>
       )}
 
-      <div className="overflow-x-auto rounded-lg bg-card shadow-[var(--shadow-md)]">
+      <div className={cn("overflow-x-auto rounded-lg bg-card shadow-[var(--shadow-md)]", !started.has(col) && compById(col)?.editable && "max-md:hidden")}>
         <table className="w-full border-collapse text-[14px]">
           <thead>
             <tr className="bg-muted/60 text-left align-top">
@@ -175,7 +195,7 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
               {comps.map((c) => {
                 const on = started.has(c.id);
                 return (
-                  <th key={c.id} className={`border-b border-border px-2 py-2 text-center font-medium ${c.isExam ? "border-l bg-brand-soft/40" : ""}`}>
+                  <th key={c.id} className={cn("border-b border-border px-2 py-2 text-center font-medium", c.isExam && "border-l bg-brand-soft/40", only(c.id))}>
                     <div>{plainName(c.name)}</div>
                     <div className="mt-1 flex items-center justify-center gap-1 text-[12.5px] font-normal text-muted-foreground">
                       <span>marked out of</span>
@@ -201,9 +221,9 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
                   </th>
                 );
               })}
-              <th className="border-b border-l border-border px-2 py-2 text-center font-semibold">Total /100</th>
-              <th className="border-b border-border px-2 py-2 text-center font-semibold">Grade</th>
-              {anyEditable && <th className="border-b border-border px-2 py-2 text-center font-normal text-muted-foreground"><span className="sr-only">Saved</span></th>}
+              <th className="border-b border-l border-border px-2 py-2 text-center font-semibold max-md:hidden">Total /100</th>
+              <th className="border-b border-border px-2 py-2 text-center font-semibold max-md:hidden">Grade</th>
+              {anyEditable && <th className="border-b border-border px-2 max-md:w-7 max-md:px-0 py-2 text-center font-normal text-muted-foreground"><span className="sr-only">Saved</span></th>}
             </tr>
           </thead>
           <tbody>
@@ -211,16 +231,16 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
               const st = rowStatus[r.id];
               return (
                 <tr key={r.id} className="border-t border-border">
-                  <td className="border-r border-border px-3 py-1.5 font-medium">{r.lastName}, {r.firstName}</td>
+                  <td className="border-r border-border px-3 py-1.5 font-medium max-md:border-0 max-md:pr-1 max-md:text-[15.5px]">{r.lastName}, {r.firstName}{total !== null && <span className="block text-[13px] font-normal text-muted-foreground md:hidden" data-nums="">{total} of 100, grade {band?.grade}</span>}</td>
                   {comps.map((c, i) => {
                     const key = `${c.id}_${r.id}`;
                     const cell = entries[i];
                     const err = errs[key];
                     const on = started.has(c.id);
                     return (
-                      <td key={c.id} className={`px-1.5 py-1 text-center align-middle ${c.isExam ? "border-l border-border bg-brand-soft/20" : ""}`}>
+                      <td key={c.id} className={cn("px-1.5 py-1 text-center align-middle max-md:py-2", c.isExam && "border-l border-border bg-brand-soft/20", only(c.id))}>
                         {c.editable ? (
-                          <span className="inline-flex flex-col items-center">
+                          <span className="inline-flex flex-col items-center max-md:flex-row max-md:flex-wrap max-md:justify-end max-md:gap-1.5">
                             <span className="inline-flex items-center gap-1">
                               <input value={cells[key] ?? ""} placeholder="–" inputMode="decimal" disabled={!on}
                                 data-cell={`${c.id}:${idx}`} aria-invalid={!!err}
@@ -231,9 +251,9 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
                                   else if (e.key === "ArrowUp") { e.preventDefault(); move(c.id, idx, -1); }
                                 }}
                                 title={on ? `Mark out of ${oo(c.id)} — type a, abs or - if ${r.firstName} did not write` : "Start this test first"}
-                                className={cn("h-9 w-14 rounded border bg-card px-1 text-center text-[15px] disabled:bg-muted/50",
+                                className={cn("h-9 w-14 rounded border bg-card px-1 text-center text-[15px] disabled:bg-muted/50 max-md:h-12 max-md:w-[4.5rem] max-md:rounded-md max-md:text-[18px] max-md:font-semibold",
                                   err ? "border-danger text-danger" : "border-border")} data-nums="" />
-                              <span className={cn("w-12 text-left text-[12px]",
+                              <span className={cn("w-12 text-left text-[12px] max-md:hidden",
                                 cell === null ? "text-faint" : cell.absent ? "text-warning" : "text-muted-foreground")} data-nums="">
                                 {cell === null ? "" : cell.absent ? "–" : `→ ${conv(c.id, cell)}`}
                               </span>
@@ -242,9 +262,9 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
                             {on && (
                               <button type="button" tabIndex={-1}
                                 onClick={() => { onChange(c.id, r.id, cell?.absent ? "" : "-"); flush(c.id, r.id, cell?.absent ? "" : "-"); }}
-                                className={cn("mt-1 rounded-full border px-2 py-0.5 text-[11.5px] font-medium",
+                                className={cn("mt-1 rounded-full border px-2 py-0.5 text-[12px] font-medium max-md:mt-0 max-md:min-h-11 max-md:w-[4.4rem] max-md:px-1 max-md:leading-tight",
                                   cell?.absent ? "border-warning bg-warning-soft text-warning" : "border-border text-muted-foreground hover:bg-muted")}>
-                                {cell?.absent ? "did not write ✓" : "did not write"}
+                                {cell?.absent ? "Absent ✓" : "Absent"}
                               </button>
                             )}
                             {err && <span className="mt-0.5 text-[12.5px] font-medium text-danger">{err}</span>}
@@ -259,16 +279,16 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
                       </td>
                     );
                   })}
-                  <td className="border-l border-border px-2 py-1.5 text-center font-semibold" data-nums=""
+                  <td className="border-l border-border px-2 py-1.5 text-center font-semibold max-md:hidden" data-nums=""
                     title={total === null ? `${missing} test${missing === 1 ? "" : "s"} still to enter` : undefined}>
                     {total !== null ? total : <span className="font-normal text-faint">· · ·</span>}
                   </td>
-                  <td className="px-2 py-1.5 text-center" data-nums="">{band ? band.grade : <span className="text-faint">·</span>}</td>
+                  <td className="px-2 py-1.5 text-center max-md:hidden" data-nums="">{band ? band.grade : <span className="text-faint">·</span>}</td>
                   {anyEditable && (
-                    <td className="px-2 py-1.5 text-center text-[12.5px]" aria-live="polite">
-                      {st === "saving" && <span className="inline-flex items-center gap-1 text-muted-foreground"><Loader2 size={12} className="animate-spin" />saving…</span>}
-                      {st === "saved" && <span className="inline-flex items-center gap-0.5 text-success"><Check size={14} />saved</span>}
-                      {st === "error" && <span className="font-medium text-danger">not saved</span>}
+                    <td className="px-2 py-1.5 text-center text-[12.5px] max-md:px-0" aria-live="polite">
+                      {st === "saving" && <span className="inline-flex items-center gap-1 text-muted-foreground"><Loader2 size={12} className="animate-spin" /><span className="max-md:sr-only">saving…</span></span>}
+                      {st === "saved" && <span className="inline-flex items-center gap-0.5 text-success"><Check size={16} /><span className="max-md:sr-only">saved</span></span>}
+                      {st === "error" && <span className="font-medium text-danger">not <br className="md:hidden" />saved</span>}
                     </td>
                   )}
                 </tr>
@@ -292,10 +312,8 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
         </div>
       )}
       <p className="mt-3 text-[13.5px] text-muted-foreground">
-        Every mark saves itself; a tick appears beside the row. Press <b>Enter</b> to move down to the next pupil.
-        {" "}<b>–</b> = did not write (type <b>a</b>, <b>abs</b> or <b>-</b>). Each mark converts right at the cell
-        (mark ÷ marked out of × what the test counts for). A pupil&apos;s Total appears only once every test has an entry.
-        {isTeacher && " Locking a test means you cannot change it — the head can unlock it."}
+        Every mark saves itself as you type; a tick shows beside the child. Tap <b>Absent</b> for a child who did not write.
+        {isTeacher && " Locking a test means you cannot change it afterwards; the head can unlock it."}
       </p>
     </div>
   );
@@ -305,10 +323,10 @@ export function Sheet({ slug, classId, subjectId, className, roster, comps, init
 export function UnlockDisclosure({ href }: { href: string }) {
   return (
     <details className="mt-4">
-      <summary className={btnGhostCls + " inline-flex cursor-pointer list-none"}>⋯ More</summary>
+      <summary className={btnGhostCls + " inline-flex cursor-pointer list-none"}>Correct a locked test</summary>
       <div className="mt-2 rounded-lg border border-border p-3 text-sm">
         <p className="text-muted-foreground">
-          <b>Unlock a locked test</b> — for corrections after a teacher has locked it.
+          A teacher has locked it, so it is finished. Unlock it only to correct a mistake; the change is recorded under your name.
         </p>
         <Link href={href} className={btnCls + " mt-2 inline-block"}>Unlock a locked test</Link>
       </div>

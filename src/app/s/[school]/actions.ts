@@ -25,8 +25,8 @@ export async function createYear(slug: string, f: FormData) {
   const name = String(f.get("name") ?? "").trim(), startsAt = String(f.get("startsAt") ?? ""), endsAt = String(f.get("endsAt") ?? "");
   const all = await listTerms(school.id);
   const whole = datesProblem([{ name, startsAt, endsAt }], all.map((t) => ({ name: `${t.name} ${t.year.name}`, startsAt: t.startsAt, endsAt: t.endsAt })));
-  if (whole) redirect(withFlash("/settings", whole, { error: true }));
-  if (all.some((t) => t.year.name === name)) redirect(withFlash("/settings", `${name} already exists.`, { error: true }));
+  if (whole) redirect(withFlash("/settings?s=calendar", whole, { error: true }));
+  if (all.some((t) => t.year.name === name)) redirect(withFlash("/settings?s=calendar", `${name} already exists.`, { error: true }));
   const yearId = uid();
   // the running year stays the current one until its last term is closed:
   // new admissions go into the year the school is in, not the one being planned
@@ -36,12 +36,20 @@ export async function createYear(slug: string, f: FormData) {
   // contain today opens at once, the rest wait their turn
   const rows = splitYear(startsAt, endsAt).map((x) => ({ id: uid(), schoolId: school.id, yearId, ...x }));
   const live = running ? undefined : rows.find((r) => r.startsAt <= today && today <= r.endsAt);
+  // a school that joins in December has no Term 1 here: put away what was over
+  // before the first term still to come, so Home counts down to the right one
+  const over = all.length ? [] : rows.filter((r) => r.endsAt < today);
+  const past = new Set(over.length < rows.length ? over : []);
+  const first = rows.find((r) => !past.has(r)) ?? rows[0];
   await db.transaction(async (tx) => {
     if (!running) await tx.update(academicYears).set({ isCurrent: false }).where(eq(academicYears.schoolId, school.id));
     await tx.insert(academicYears).values({ id: yearId, schoolId: school.id, name, startsAt, endsAt, isCurrent: !running });
-    await tx.insert(terms).values(rows.map((r) => ({ ...r, isCurrent: !running && r === (live ?? rows[0]), openedAt: r === live ? new Date() : null })));
+    await tx.insert(terms).values(rows.map((r) => ({ ...r, isCurrent: !running && r === (live ?? first), openedAt: r === live ? new Date() : null,
+      ...(past.has(r) ? { closedAt: new Date(), closedBy: "Before SchoolSpec", scoresLocked: true } : {}) })));
   });
-  revalidatePath(`/settings`);
+  revalidatePath("/", "layout");
+  // the first year is a step of setting up: Home has the next one
+  redirect(withFlash(all.length ? "/settings?s=calendar" : "/", `${name} is ready, with three terms. You can change any date under Term dates.`));
 }
 
 import { LEVEL_TEMPLATE } from "@/lib/levels";
@@ -67,15 +75,17 @@ export async function setupLevels(slug: string, f: FormData) {
     "Career Technology", "Social Studies", "French"];
   await db.insert(subjects).values(GES.map((name) => ({ id: uid(), schoolId: school.id, name })))
     .onConflictDoNothing();
-  revalidatePath(`/settings`);
+  revalidatePath("/", "layout");
+  redirect(withFlash("/", `${picked.length} class${picked.length === 1 ? "" : "es"} made, with their subjects.`));
 }
 
 export async function addClass(slug: string, f: FormData) {
   const { school } = await requireSchool(slug, ["admin"]);
   await db.insert(classes).values({
-    id: uid(), schoolId: school.id, levelId: String(f.get("levelId")), name: String(f.get("name")),
+    id: uid(), schoolId: school.id, levelId: String(f.get("levelId")), name: String(f.get("name")).trim(),
   });
   revalidatePath(`/settings`);
+  redirect(withFlash("/settings?s=classes", `${String(f.get("name")).trim()} added.`));
 }
 
 export async function saveBranding(slug: string, f: FormData) {
@@ -95,7 +105,7 @@ export async function saveBranding(slug: string, f: FormData) {
   const { invalidateSchool } = await import("@/core/tenant");
   invalidateSchool(slug);
   revalidatePath(`/settings`);
-  redirect(`/settings?flash=saved`);
+  redirect(withFlash("/settings?s=identity", "Saved. New papers carry it from now on."));
 }
 
 // ── People ──

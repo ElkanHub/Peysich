@@ -55,8 +55,10 @@ export function PwaProvider() {
     };
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).then((r) => { reg = r; watch(r); }).catch(() => {});
     // the new worker takes over → load the new build, once
-    let reloading = false;
-    const onControl = () => { if (reloading) return; reloading = true; window.location.reload(); };
+    // (on a first visit the first worker also "takes over": reloading then would
+    // only throw away what the person has already started typing)
+    let had = !!navigator.serviceWorker.controller, reloading = false;
+    const onControl = () => { if (!had) { had = true; return; } if (reloading) return; reloading = true; window.location.reload(); };
     navigator.serviceWorker.addEventListener("controllerchange", onControl);
     // look for updates when the app comes back to the foreground and every half hour
     const check = () => { if (!document.hidden) reg?.update().catch(() => {}); };

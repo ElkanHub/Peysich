@@ -2,7 +2,9 @@ import { registry } from "@/modules/registry";
 import type { Role } from "@/modules/types";
 import { AppNav, type NavEntry } from "./nav";
 import { Breadcrumbs } from "./breadcrumbs";
-import { HowToButton } from "@/help/how-to-button";
+import { HowToButton, HowToPanel } from "@/help/how-to-button";
+import { Finder } from "./finder";
+import { FindButton } from "./find-button";
 import { RouteProgress } from "./route-progress";
 
 const CORE_NAV: { label: string; href: string; roles: Role[] }[] = [
@@ -45,7 +47,8 @@ export function Shell({ schoolName, role, userName, modules, badges, logoUrl, av
           <RouteProgress />
           <Breadcrumbs root={schoolName} />
           <div className="flex shrink-0 items-center gap-3">
-            <HowToButton role={role} />
+            <FindButton />
+            <HowToButton />
             {logoUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={logoUrl} alt="" title={schoolName}
@@ -54,8 +57,10 @@ export function Shell({ schoolName, role, userName, modules, badges, logoUrl, av
             )}
           </div>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-5 pb-[calc(5rem+var(--sab))] max-lg:mt-[calc(3.5rem+var(--sat))] print:max-w-none print:p-0 lg:px-8 lg:py-8">{children}</main>
+        <main className="relative mx-auto max-w-6xl px-4 py-4 pb-[calc(5rem+var(--sab))] max-lg:mt-[calc(3.5rem+var(--sat))] print:max-w-none print:p-0 lg:px-8 lg:py-8">{children}</main>
       </div>
+      <Finder role={role} items={items} />
+      <HowToPanel role={role} />
     </div>
   );
 }

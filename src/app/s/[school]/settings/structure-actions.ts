@@ -29,7 +29,7 @@ export async function addSubject(slug: string, f: FormData) {
   await db.insert(subjects).values({ id: uid(), schoolId: school.id, name })
     .onConflictDoNothing(); // unique per school — re-adding is a no-op
   touch();
-  redirect("/settings?flash=saved");
+  redirect("/settings?s=subjects&flash=saved");
 }
 
 /** Rename reflects everywhere by id — plus teacher competencies, which
@@ -40,7 +40,7 @@ export async function renameSubject(slug: string, subjectId: string, f: FormData
   if (!name) return;
   const [sub] = await db.select().from(subjects)
     .where(and(eq(subjects.id, subjectId), eq(subjects.schoolId, school.id)));
-  if (!sub || sub.name === name) redirect("/settings?flash=saved");
+  if (!sub || sub.name === name) redirect("/settings?s=subjects&flash=saved");
   await db.update(subjects).set({ name }).where(eq(subjects.id, subjectId));
   const teachers = await db.select().from(staff)
     .where(and(eq(staff.schoolId, school.id), eq(staff.staffType, "teaching")));
@@ -52,7 +52,7 @@ export async function renameSubject(slug: string, subjectId: string, f: FormData
     }
   }
   touch();
-  redirect("/settings?flash=saved");
+  redirect("/settings?s=subjects&flash=saved");
 }
 
 /** Delete guarded by usage: score sheets, allocations and timetable slots
@@ -72,7 +72,7 @@ export async function deleteSubject(slug: string, subjectId: string, f: FormData
       .where(and(eq(timetableEntries.schoolId, school.id), eq(timetableEntries.subjectId, subjectId))),
   ]);
   const used = assess.length + Number(allocN) + Number(lessonN) > 0;
-  if (used && f.get("confirm") !== "on") redirect("/settings?err=subjinuse");
+  if (used && f.get("confirm") !== "on") redirect("/settings?s=subjects&err=subjinuse");
   if (assess.length) {
     await db.delete(scores).where(inArray(scores.assessmentId, assess.map((a) => a.id)));
     await db.delete(assessments).where(inArray(assessments.id, assess.map((a) => a.id)));
@@ -95,7 +95,7 @@ export async function deleteSubject(slug: string, subjectId: string, f: FormData
     }
   }
   touch();
-  redirect("/settings?flash=done");
+  redirect("/settings?s=subjects&flash=done");
 }
 
 /* ── Levels ──────────────────────────────────────────────────────────── */
@@ -123,7 +123,7 @@ export async function addLevel(slug: string, f: FormData) {
     preschool: tpl ? Boolean(tpl[2]) : f.get("preschool") === "on",
   }).onConflictDoNothing();
   touch();
-  redirect("/settings?flash=saved");
+  redirect("/settings?s=classes&flash=saved");
 }
 
 export async function updateLevel(slug: string, levelId: string, f: FormData) {
@@ -134,7 +134,7 @@ export async function updateLevel(slug: string, levelId: string, f: FormData) {
     preschool: f.get("preschool") === "on",
   }).where(and(eq(levels.id, levelId), eq(levels.schoolId, school.id)));
   touch();
-  redirect("/settings?flash=saved");
+  redirect("/settings?s=classes&flash=saved");
 }
 
 /** A level with classes or fee items under it cannot be removed. */
@@ -146,11 +146,11 @@ export async function deleteLevel(slug: string, levelId: string) {
     db.select({ n: sql<number>`count(*)` }).from(feeStructures)
       .where(and(eq(feeStructures.schoolId, school.id), eq(feeStructures.levelId, levelId))),
   ]);
-  if (Number(classN) > 0) redirect("/settings?err=levelhasclasses");
-  if (Number(feeN) > 0) redirect("/settings?err=levelhasfees");
+  if (Number(classN) > 0) redirect("/settings?s=classes&err=levelhasclasses");
+  if (Number(feeN) > 0) redirect("/settings?s=classes&err=levelhasfees");
   await db.delete(levels).where(and(eq(levels.id, levelId), eq(levels.schoolId, school.id)));
   touch();
-  redirect("/settings?flash=done");
+  redirect("/settings?s=classes&flash=done");
 }
 
 /* ── Classes ─────────────────────────────────────────────────────────── */
@@ -162,7 +162,7 @@ export async function renameClass(slug: string, classId: string, f: FormData) {
   await db.update(classes).set({ name })
     .where(and(eq(classes.id, classId), eq(classes.schoolId, school.id)));
   touch();
-  redirect("/settings?flash=saved");
+  redirect("/settings?s=classes&flash=saved");
 }
 
 /** A class with enrolment history is NEVER deleted — that history backs
@@ -175,14 +175,14 @@ export async function deleteClass(slug: string, classId: string) {
     db.select({ n: sql<number>`count(*)` }).from(students)
       .where(and(eq(students.schoolId, school.id), eq(students.classId, classId))),
   ]);
-  if (Number(enrolN) > 0 || Number(kidsN) > 0) redirect("/settings?err=classinuse");
+  if (Number(enrolN) > 0 || Number(kidsN) > 0) redirect("/settings?s=classes&err=classinuse");
   await db.delete(timetableEntries).where(and(
     eq(timetableEntries.schoolId, school.id), eq(timetableEntries.classId, classId)));
   await db.delete(classSubjectOverrides).where(and(
     eq(classSubjectOverrides.schoolId, school.id), eq(classSubjectOverrides.classId, classId)));
   await db.delete(classes).where(and(eq(classes.id, classId), eq(classes.schoolId, school.id)));
   touch();
-  redirect("/settings?flash=done");
+  redirect("/settings?s=classes&flash=done");
 }
 
 /* ── Rooms ───────────────────────────────────────────────────────────── */
@@ -197,5 +197,5 @@ export async function updateRoom(slug: string, roomId: string, f: FormData) {
     notes: str(f, "notes"),
   }).where(and(eq(rooms.id, roomId), eq(rooms.schoolId, school.id)));
   touch();
-  redirect("/settings?flash=saved");
+  redirect("/settings?s=rooms&flash=saved");
 }

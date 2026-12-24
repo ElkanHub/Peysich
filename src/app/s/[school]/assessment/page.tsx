@@ -1,22 +1,18 @@
-import { getPlan } from "@/core/term-plan";
-import { fmtKey } from "@/core/term-phase";
+import { getPlan, scoreSheetStatus } from "@/core/term-plan";
+import { fmtDate } from "@/lib/day";
 import Link from "next/link";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { levels, students, scoreSheets, componentScores } from "@/db/schema";
 import { requireModule, getCurrentTerm, getTeacherScope } from "@/core/school-context";
 import { getStructure } from "@/core/academics";
-import { PerformanceTable } from "@/modules/assessment/performance-table";
-import { Card, PageHeader, Empty, Tabs } from "@/ui/kit";
+import { Card, Empty, PageHeader, Row, RowList, SectionHead, Tabs, btnCls, btnGhostCls } from "@/ui/kit";
 
-/** Assessment home. Teachers: their classes → subject sheets (entry).
- *  Admin: everything revolves around the STUDENT — a Students view (class →
- *  child → their whole record, the exact report a parent would get) and a
- *  Subjects view (which teachers have submitted what), plus completeness-
- *  aware publishing. */
+/** Scores. A teacher sees their classes and subjects and enters marks. The head
+ *  sees one line a class, then a class by subject or by child. */
 export default async function Assessment({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ view?: string; c?: string; stu?: string }>;
+  searchParams: Promise<{ view?: string; c?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
@@ -42,263 +38,158 @@ export default async function Assessment({ params, searchParams }: {
         ? eff
         : eff.filter((su) => scope!.cells.some((ce) => ce.classId === classId && ce.subjectId === su.id));
     };
+    const open = !!term && !term.scoresLocked;
+    const missing = open ? (await scoreSheetStatus(school.id, term.id)) : null;
+    const lacks = new Set(missing?.missing.map((m) => `${m.classId}:${m.subjectId}`));
     return (
-      <div>
-        <PageHeader title="Scores"
-          sub={term ? `${term.name}${term.scoresLocked ? " · closed" : ""} ${due && !term.scoresLocked ? ` · due ${fmtKey(due)}` : ""} · tap a class and subject to enter marks` : "No current term"} />
-        <div className="space-y-4">
-          {cls.map((c) => (
-            <Card key={c.id}>
-              <p className="font-medium">{c.name}
-                {preschool.has(c.levelId) && <span className="ml-2 text-xs text-muted-foreground">preschool · skills, not marks</span>}
-                {!scope?.homeroomIds.has(c.id) && <span className="ml-2 text-xs text-muted-foreground">subject teacher</span>}
-              </p>
-              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {preschool.has(c.levelId) ? (
-                  scope?.homeroomIds.has(c.id) ? (
-                    <Link href={`/assessment/skills/${c.id}`}
-                      className="flex min-h-12 items-center rounded-lg border border-primary px-3 py-2 text-[15px] font-medium text-primary hover:bg-muted">
-                      {c.name} · Skills
-                    </Link>
-                  ) : <span className="text-xs text-muted-foreground">The skills grid is the class teacher&apos;s</span>
-                ) : subjectsFor(c.id).map((s) => (
-                  <Link key={s.id} href={`/assessment/${c.id}/${s.id}`}
-                    className="flex min-h-12 items-center rounded-lg border border-border px-3 py-2 text-[15px] font-medium hover:bg-muted">
-                    {c.name} · {s.name}
-                  </Link>
-                ))}
-                {!preschool.has(c.levelId) && subjectsFor(c.id).length === 0 && (
-                  <span className="text-sm text-muted-foreground">No subjects allocated to you here yet.</span>
-                )}
-              </div>
-            </Card>
-          ))}
-          {cls.length === 0 && <Empty title="No classes assigned"
-            hint="Ask your admin to assign you on Teaching & allocations." />}
-        </div>
+      <div className="max-w-3xl">
+        <PageHeader title="Scores" sub={!term ? "No term is open yet." : term.scoresLocked ? `${term.name} is closed. You can read the marks.` : `Tap a subject to enter marks${due ? `. All due ${fmtDate(due, { weekday: true })}` : ""}.`} />
+        {cls.map((c) => {
+          const subs = preschool.has(c.levelId) ? [] : subjectsFor(c.id);
+          return (
+            <section key={c.id} className="mb-5">
+              <SectionHead title={c.name} sub={scope?.homeroomIds.has(c.id) ? "your class" : undefined} className="mt-0" />
+              <RowList>
+                {preschool.has(c.levelId) && (scope?.homeroomIds.has(c.id)
+                  ? <Row href={`/assessment/skills/${c.id}`} title="Skills" sub="Preschool children are rated, not marked" />
+                  : <p className="px-4 py-3 text-[14.5px] text-muted-foreground">The class teacher rates this class.</p>)}
+                {subs.map((s) => <Row key={s.id} href={`/assessment/${c.id}/${s.id}`} title={s.name}
+                  sub={!open ? undefined : lacks.has(`${c.id}:${s.id}`) ? "Exam marks not finished" : "All exam marks are in"} />)}
+                {!preschool.has(c.levelId) && subs.length === 0 && <p className="px-4 py-3 text-[14.5px] text-muted-foreground">No subject here is yours yet.</p>}
+              </RowList>
+            </section>
+          );
+        })}
+        {cls.length === 0 && <Empty title="No classes are yours yet" hint="Ask the head to add you under Staff, Who teaches what." />}
       </div>
     );
   }
 
   /* ── ADMIN ── */
-  if (!term) return <div><PageHeader title="Scores" sub="No current term" />
-    <Empty state="welcome" title="Set up your academic year first" hint="Settings → Academic year & terms." /></div>;
+  if (!term) return (
+    <div><PageHeader title="Scores" />
+      <Empty state="welcome" title="Set your term dates first" hint="Scores belong to a term." action={<Link href="/settings?s=calendar" className={btnCls}>Set the dates</Link>} /></div>
+  );
+  const active = S.classes.find((c) => c.id === sp.c && !preschool.has(c.levelId));
 
-  const view = sp.view === "subjects" ? "subjects" : "students";
-  const testClasses = S.classes.filter((c) => !preschool.has(c.levelId)).sort(byLevel);
-  const preClasses = S.classes.filter((c) => preschool.has(c.levelId)).sort(byLevel);
-  const activeClass = testClasses.find((c) => c.id === sp.c) ?? testClasses[0];
+  /* one class: its subjects, or its children */
+  if (active) {
+    const view = sp.view === "students" ? "students" : "subjects";
+    return (
+      <div className="max-w-4xl">
+        <PageHeader title={active.name} back={{ href: "/assessment", label: "Scores" }} sub={`${term.name}${term.scoresLocked ? ", closed" : ""}`} />
+        <Tabs active={view} tabs={[{ key: "subjects", label: "Subjects", href: `/assessment?c=${active.id}` }, { key: "students", label: "Children", href: `/assessment?c=${active.id}&view=students` }]} />
+        {view === "students" ? <StudentsView schoolId={school.id} termId={term.id} S={S} classId={active.id} />
+          : <SubjectsView S={S} classId={active.id} termId={term.id} schoolId={school.id} />}
+      </div>
+    );
+  }
 
-  const [sheets, rosterCounts] = await Promise.all([
-    db.select().from(scoreSheets).where(and(
-      eq(scoreSheets.schoolId, school.id), eq(scoreSheets.termId, term.id))),
+  /* the school: one line a class */
+  const [{ sheets, missing }, rosterCounts] = await Promise.all([
+    scoreSheetStatus(school.id, term.id),
     db.select({ classId: students.classId, n: sql<number>`count(*)` }).from(students)
-      .where(and(eq(students.schoolId, school.id), eq(students.status, "active")))
-      .groupBy(students.classId),
+      .where(and(eq(students.schoolId, school.id), eq(students.status, "active"))).groupBy(students.classId),
   ]);
-  const sheetBy = new Map(sheets.map((s) => [`${s.classId}:${s.subjectId}:${s.componentId}`, s]));
   const rosterN = new Map(rosterCounts.map((r) => [r.classId, Number(r.n)]));
-
+  const count = (xs: { classId: string }[], id: string) => xs.filter((x) => x.classId === id).length;
+  const rows = [...S.classes].sort(byLevel);
   return (
-    <div>
-      <PageHeader title="Scores"
-        sub={`${term.name}${term.scoresLocked ? " · closed" : ""} · everything here revolves around the student`} />
-
-      {/* releasing to families lives on Reports — this page is for the marks */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-[14px] max-md:hidden">
-        <span className="text-muted-foreground">
-          Releasing results to families — per test, with readiness — happens on the <b className="text-foreground">Report cards</b> tab.
-        </span>
-        <span className="flex gap-3 font-medium">
-          <Link href="/reports" className="text-primary">Open Reports →</Link>
-          <Link href="/settings/assessment" className="text-primary">Configure the scheme →</Link>
-        </span>
-      </div>
-
-      {/* ── view tabs: a segmented switch on a phone, the underlined pair on a desktop ── */}
-      <Tabs active={view} tabs={(["students", "subjects"] as const).map((v) => ({
-        key: v, label: `By ${v}`, href: `?view=${v}${activeClass ? `&c=${activeClass.id}` : ""}`,
-      }))} />
-
-      {/* one row of classes — it scrolls on a phone, never clusters */}
-      <div className="chip-row mb-4 flex flex-wrap gap-1.5">
-        {testClasses.map((c) => (
-          <Link key={c.id} href={`?view=${view}&c=${c.id}`}
-            className={`rounded-md border px-2.5 py-1 text-[13.5px] font-medium max-md:min-h-9 max-md:px-3.5 max-md:py-1.5 max-md:text-[14px] ${c.id === activeClass?.id
-              ? "border-primary/40 bg-brand-container text-on-brand-container max-md:border-ink max-md:bg-ink max-md:text-ink-text-strong" : "border-border bg-card hover:bg-muted"}`}>
-            {c.name}
-          </Link>
-        ))}
-        <Link href="/reports" className="rounded-md border border-border px-2.5 py-1 text-[13.5px] font-medium text-primary max-md:min-h-9 max-md:px-3.5 max-md:py-1.5 max-md:text-[14px] md:hidden">Reports →</Link>
-      </div>
-
-      {!activeClass ? (
-        <Empty title="No classes yet" hint="Create your structure under Settings first." />
-      ) : view === "students" ? (
-        <StudentsView schoolId={school.id} termId={term.id}
-          S={S} classId={activeClass.id} openStudentId={sp.stu} />
-      ) : (
-        <SubjectsView S={S} classId={activeClass.id} termId={term.id}
-          sheetBy={sheetBy} rosterN={rosterN.get(activeClass.id) ?? 0} />
-      )}
-
-      {preClasses.length > 0 && (
-        <Card className="mt-6">
-          <h2 className="font-semibold">Preschool (skills-based)</h2>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {preClasses.map((c) => (
-              <Link key={c.id} href={`/assessment/skills/${c.id}`}
-                className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted">
-                {c.name} — skills grid
-              </Link>
-            ))}
+    <div className="max-w-4xl">
+      <PageHeader title="Scores" sub={`${term.name}${term.scoresLocked ? " is closed" : due ? `. Due ${fmtDate(due, { weekday: true })}` : ""}. Tap a class to see its marks.`} />
+      {sheets.length > 0 && (
+        <Card className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0 flex-1 basis-56">
+            <p className="text-[16px] font-semibold" data-nums="">{missing.length ? `${sheets.length - missing.length} of ${sheets.length} exam sheets are in` : "Every exam sheet is in"}</p>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-success" style={{ width: `${((sheets.length - missing.length) / sheets.length) * 100}%` }} /></div>
           </div>
+          {missing.length ? <Link href="/assessment/matrix" className={btnGhostCls}>See what is missing</Link> : <Link href="/reports" className={btnCls}>Send report cards</Link>}
         </Card>
       )}
+      {rows.length === 0 ? (
+        <Empty title="No classes yet" hint="Choose your classes and their subjects are added for you." action={<Link href="/settings?s=classes" className={btnCls}>Choose classes</Link>} />
+      ) : (
+        <RowList>
+          {rows.map((c) => {
+            const all = count(sheets, c.id), left = count(missing, c.id), kids = rosterN.get(c.id) ?? 0;
+            return preschool.has(c.levelId)
+              ? <Row key={c.id} href={`/assessment/skills/${c.id}`} title={c.name} sub="Rated on skills, not marks" />
+              : <Row key={c.id} href={`/assessment?c=${c.id}`} title={c.name} sub={kids ? `${kids} children, ${S.effectiveSubjectIds(c.id).length} subjects` : "No children yet"}
+                  trailing={all ? <span className={`text-[14px] font-medium ${left ? "text-warning" : "text-success"}`} data-nums="">{left ? `${left} missing` : "All in ✓"}</span> : undefined} />;
+          })}
+        </RowList>
+      )}
+      <p className="mt-4 text-[14.5px] text-muted-foreground">
+        Sending results to parents is under <Link href="/reports" className="font-medium text-primary">Report cards</Link>. How much each test counts is under <Link href="/settings/assessment" className="font-medium text-primary">Tests and exams</Link>.
+      </p>
     </div>
   );
 }
 
-/* ── Students view: the class roster, each child's completeness, and the
- *    full record inline — exactly what the parent will receive. ── */
-async function StudentsView({ schoolId, termId, S, classId, openStudentId }: {
-  schoolId: string; termId: string;
-  S: Awaited<ReturnType<typeof getStructure>>; classId: string;
-  openStudentId?: string;
+/* ── the children of a class: whose marks are complete, and their record ── */
+async function StudentsView({ schoolId, termId, S, classId }: {
+  schoolId: string; termId: string; S: Awaited<ReturnType<typeof getStructure>>; classId: string;
 }) {
-  const cls = S.classById.get(classId)!;
-  const comps = S.componentsFor(S.sectionOfClass(cls));
-  const subjectIds = S.effectiveSubjectIds(classId);
+  const comps = S.componentsFor(S.sectionOfClass(S.classById.get(classId)!)), subjectIds = S.effectiveSubjectIds(classId);
   const [roster, marks] = await Promise.all([
-    db.select({ id: students.id, firstName: students.firstName, lastName: students.lastName })
-      .from(students).where(and(eq(students.schoolId, schoolId),
-        eq(students.classId, classId), eq(students.status, "active")))
-      .orderBy(students.lastName),
-    db.select({
-      studentId: componentScores.studentId, componentId: componentScores.componentId,
-      n: sql<number>`count(*)`,
-    }).from(componentScores)
-      .where(and(eq(componentScores.termId, termId), eq(componentScores.classId, classId)))
-      .groupBy(componentScores.studentId, componentScores.componentId),
+    db.select({ id: students.id, firstName: students.firstName, lastName: students.lastName }).from(students)
+      .where(and(eq(students.schoolId, schoolId), eq(students.classId, classId), eq(students.status, "active"))).orderBy(students.lastName, students.firstName),
+    db.select({ studentId: componentScores.studentId, n: sql<number>`count(*)` }).from(componentScores)
+      .where(and(eq(componentScores.termId, termId), eq(componentScores.classId, classId))).groupBy(componentScores.studentId),
   ]);
-  const countBy = new Map(marks.map((m) => [`${m.studentId}:${m.componentId}`, Number(m.n)]));
-  const open = roster.find((r) => r.id === openStudentId);
-
+  const has = new Map(marks.map((m) => [m.studentId, Number(m.n)])), full = comps.length * subjectIds.length;
+  if (!roster.length) return <Empty title="No children in this class yet" />;
   return (
-    <Card>
-      <p className="text-[13.5px] text-muted-foreground">
-        {roster.length} students · each chip shows how many of the {subjectIds.length} subjects
-        have a mark in for that test. Open a child to see the exact record their family receives.
-      </p>
-      <ul className="mt-3 divide-y divide-border">
-        {roster.map((r) => (
-          <li key={r.id} className="py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Link href={`?view=students&c=${classId}&stu=${r.id}`}
-                className={`font-medium ${open?.id === r.id ? "text-primary" : "hover:text-primary"}`}>
-                {r.lastName}, {r.firstName}
-              </Link>
-              <span className="flex flex-wrap items-center gap-1.5">
-                {comps.map((c) => {
-                  const n = countBy.get(`${r.id}:${c.id}`) ?? 0;
-                  const full = n >= subjectIds.length && subjectIds.length > 0;
-                  return (
-                    <span key={c.id} data-nums=""
-                      className={`rounded-full px-2 py-0.5 text-[11.5px] font-medium ${full
-                        ? "bg-success/10 text-success" : n > 0 ? "bg-warning/15 text-warning" : "bg-muted text-faint"}`}>
-                      {c.name.split(" ").map((w) => w[0]).join("")} {n}/{subjectIds.length}
-                    </span>
-                  );
-                })}
-              </span>
-            </div>
-            {open?.id === r.id && (
-              <div className="mt-2 rounded-lg border border-primary/30 p-3">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[13.5px] font-semibold">{r.firstName}&apos;s full record — as the family sees it</p>
-                  <span className="flex gap-3 text-[13.5px] font-medium">
-                    <Link href={`/students/${r.id}/performance/${termId}`} className="text-primary">Printable preview →</Link>
-                    <Link href={`/students/${r.id}?tab=performance`} className="text-primary">Student file →</Link>
-                    <Link href={`?view=students&c=${classId}`} className="text-muted-foreground">Close</Link>
-                  </span>
-                </div>
-                <PerformanceTable schoolId={schoolId} studentId={r.id} classId={classId} termId={termId} />
-              </div>
-            )}
-          </li>
-        ))}
-        {roster.length === 0 && <li className="py-2 text-sm text-muted-foreground">No active students in this class.</li>}
-      </ul>
-    </Card>
+    <>
+      <p className="mb-3 text-[14.5px] text-muted-foreground">Tap a child to see their record as the family will see it.</p>
+      <RowList>
+        {roster.map((r) => {
+          const left = Math.max(0, full - (has.get(r.id) ?? 0));
+          return <Row key={r.id} href={`/students/${r.id}/performance/${termId}`} title={`${r.lastName}, ${r.firstName}`}
+            trailing={<span className={`text-[14px] ${left ? "text-muted-foreground" : "font-medium text-success"}`} data-nums="">{left ? `${left} mark${left === 1 ? "" : "s"} to come` : "All in ✓"}</span>} />;
+        })}
+      </RowList>
+    </>
   );
 }
 
-/* ── Subjects view: has every teacher submitted? subject × test grid. ── */
-async function SubjectsView({ S, classId, termId, sheetBy, rosterN }: {
-  S: Awaited<ReturnType<typeof getStructure>>; classId: string; termId: string;
-  sheetBy: Map<string, { submitted: boolean }>; rosterN: number;
+/* ── the subjects of a class: who teaches each, and which tests are in ── */
+async function SubjectsView({ S, classId, termId, schoolId }: {
+  S: Awaited<ReturnType<typeof getStructure>>; classId: string; termId: string; schoolId: string;
 }) {
-  const cls = S.classById.get(classId)!;
-  const comps = S.componentsFor(S.sectionOfClass(cls));
-  const subjectIds = S.effectiveSubjectIds(classId);
-  const counts = await db.select({
-    subjectId: componentScores.subjectId, componentId: componentScores.componentId,
-    n: sql<number>`count(*)`,
-  }).from(componentScores)
-    .where(and(eq(componentScores.termId, termId), eq(componentScores.classId, classId)))
-    .groupBy(componentScores.subjectId, componentScores.componentId);
-  const nBy = new Map(counts.map((c) => [`${c.subjectId}:${c.componentId}`, Number(c.n)]));
-
+  const comps = S.componentsFor(S.sectionOfClass(S.classById.get(classId)!));
+  const [counts, sheets, [kids]] = await Promise.all([
+    db.select({ subjectId: componentScores.subjectId, componentId: componentScores.componentId, n: sql<number>`count(*)` }).from(componentScores)
+      .where(and(eq(componentScores.termId, termId), eq(componentScores.classId, classId))).groupBy(componentScores.subjectId, componentScores.componentId),
+    db.select().from(scoreSheets).where(and(eq(scoreSheets.schoolId, schoolId), eq(scoreSheets.termId, termId), eq(scoreSheets.classId, classId))),
+    db.select({ n: sql<number>`count(*)` }).from(students).where(and(eq(students.schoolId, schoolId), eq(students.classId, classId), eq(students.status, "active"))),
+  ]);
+  const nBy = new Map(counts.map((c) => [`${c.subjectId}:${c.componentId}`, Number(c.n)])), locked = new Set(sheets.filter((s) => s.submitted).map((s) => `${s.subjectId}:${s.componentId}`));
+  const total = Number(kids?.n ?? 0);
+  const subs = S.effectiveSubjectIds(classId).map((id) => S.subjectById.get(id)!).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  if (!subs.length) return <Empty title="No subjects yet" action={<Link href="/settings/timetable?v=subjects" className={btnCls}>Choose the subjects</Link>} />;
   return (
-    <Card>
-      <p className="text-[13.5px] text-muted-foreground">
-        Per subject — <span className="text-success">green = locked by the teacher</span>,{" "}
-        <span className="text-warning">amber = marks entered, not locked yet</span>, grey = nothing yet.
-        Click any cell to open that sheet. Teacher per subject is on{" "}
-        <Link href="/staff/allocations" className="font-medium text-primary">Teaching &amp; allocations</Link>.
-      </p>
-      <div className="mt-3 overflow-x-auto">
-        <table className="w-full text-[13.5px]">
-          <thead>
-            <tr className="border-b border-border text-left text-[12px] uppercase tracking-wide text-muted-foreground">
-              <th className="py-1.5 pr-2">Subject</th>
-              {comps.map((c) => <th key={c.id} className="px-2 py-1.5 text-center">{c.name}</th>)}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {subjectIds
-              .map((sid) => S.subjectById.get(sid)!).filter(Boolean)
-              .sort((a, b) => a.name.localeCompare(b.name))
-              .map((sub) => {
-                const tid = S.teacherFor(classId, sub.id);
-                return (
-                  <tr key={sub.id}>
-                    <td className="py-1.5 pr-2">
-                      <span className="font-medium">{sub.name}</span>
-                      <span className="ml-2 text-[12px] text-muted-foreground">
-                        {tid ? S.staffById.get(tid)?.name : "no teacher"}
-                      </span>
-                    </td>
-                    {comps.map((c) => {
-                      const submitted = sheetBy.get(`${classId}:${sub.id}:${c.id}`)?.submitted ?? false;
-                      const n = nBy.get(`${sub.id}:${c.id}`) ?? 0;
-                      return (
-                        <td key={c.id} className="px-2 py-1 text-center">
-                          <Link href={`/assessment/${classId}/${sub.id}`} data-nums=""
-                            className={`inline-block min-w-16 rounded-md px-2 py-1 text-[12.5px] font-medium ${submitted
-                              ? "bg-success/10 text-success" : n > 0
-                                ? "bg-warning/15 text-warning" : "bg-muted text-faint hover:text-muted-foreground"}`}>
-                            {submitted ? "✓ locked" : n > 0 ? `${n}/${rosterN} entered` : "—"}
-                          </Link>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <RowList>
+      {subs.map((sub) => (
+        <Link key={sub.id} href={`/assessment/${classId}/${sub.id}`} className="block px-4 py-3 hover:bg-muted/50 active:bg-muted">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="text-[15.5px] font-semibold">{sub.name}</span>
+            <span className="truncate text-[13.5px] text-muted-foreground">{S.staffById.get(S.teacherFor(classId, sub.id) ?? "")?.name ?? "No teacher yet"}</span>
+          </span>
+          <span className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, comps.length)}, minmax(0, 1fr))` }}>
+            {comps.map((c) => {
+              const n = nBy.get(`${sub.id}:${c.id}`) ?? 0, done = locked.has(`${sub.id}:${c.id}`) || (total > 0 && n >= total);
+              return (
+                <span key={c.id} className="min-w-0">
+                  <span className="block h-1.5 overflow-hidden rounded-full bg-muted"><span className={`block h-full rounded-full ${done ? "bg-success" : "bg-warning"}`} style={{ width: `${total ? Math.min(100, (n / total) * 100) : 0}%` }} /></span>
+                  <span className="mt-1 block truncate text-[13px]">{c.isExam ? "Exam" : c.name}</span>
+                  <span className={`block text-[13px] ${done ? "text-success" : n ? "text-warning" : "text-muted-foreground"}`} data-nums="">{done ? "All in" : n ? `${n} of ${total}` : "None yet"}</span>
+                </span>
+              );
+            })}
+          </span>
+        </Link>
+      ))}
+    </RowList>
   );
 }

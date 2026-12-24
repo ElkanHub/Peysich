@@ -1,3 +1,6 @@
+import { cn } from "@/lib/utils";
+import { fmtDate, fmtTime } from "@/lib/day";
+import { SoftLink } from "@/ui/soft-link";
 import { schoolNow } from "@/core/clock";
 import { eq, desc, sql, and, inArray, lte } from "drizzle-orm";
 import { Megaphone, CalendarDays, MessageSquareText, Mail, CheckCircle2 } from "lucide-react";
@@ -18,9 +21,9 @@ const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "
  *  events (calendar block) and blasts (SMS/email, admin only) — each shaped
  *  differently so a glance tells you what you're looking at. */
 export default async function Comms({ params, searchParams }: {
-  params: Promise<{ school: string }>; searchParams: Promise<{ text?: string }>;
+  params: Promise<{ school: string }>; searchParams: Promise<{ text?: string; write?: string }>;
 }) {
-  const { text } = await searchParams; // a message written for them elsewhere (the term plan)
+  const { text, write: asked } = await searchParams; // a message written for them elsewhere (the term plan)
   const { school: slug } = await params;
   const { school, user } = await requireModule(slug, "comms");
   const [anns, evts, cls, blasts, myAcks] = await Promise.all([
@@ -70,7 +73,7 @@ export default async function Comms({ params, searchParams }: {
   const readBy = await readers(sentMsgs.map((m) => m.id));
   const audienceChips = (
     <div className="flex flex-wrap gap-2">
-      {[["", "School-wide"], ...cls.map((c) => [c.id, c.name])].map(([v, label]) => (
+      {[["", "Whole school"], ...cls.map((c) => [c.id, c.name])].map(([v, label]) => (
         <label key={v} className="cursor-pointer rounded-full border border-border px-3 py-1.5 text-[14px] font-medium has-[:checked]:border-primary has-[:checked]:bg-brand-soft has-[:checked]:text-primary">
           <input type="radio" name="classId" value={v} defaultChecked={v === ""} className="sr-only" />
           {label}
@@ -78,6 +81,8 @@ export default async function Comms({ params, searchParams }: {
       ))}
     </div>
   );
+
+  const write = asked === "notice" || asked === "event" || asked === "sms" ? asked : text ? "sms" : null; // a message written elsewhere opens ready to send
 
   // one feed, newest first, typed
   type FeedItem =
@@ -93,38 +98,71 @@ export default async function Comms({ params, searchParams }: {
   ].sort((x, y) => +y.at - +x.at);
 
   return (
-    <div className="grid max-w-5xl gap-6 lg:grid-cols-[1fr_320px]">
-      <div>
-        <PageHeader title="Announcements"
-          sub="Everything the school has said — notices, events and messages to guardians, in one stream" />
+    <div className="max-w-3xl">
+      <PageHeader title="Announcements" sub={canPost ? "Tell parents and staff something, and see what was said." : "What your school has said."} />
+      {canPost && (
+        <nav aria-label="Write" className={`mb-5 grid gap-2 ${isAdmin ? "grid-cols-3" : "grid-cols-1 sm:max-w-xs"}`}>
+          {([["sms", "Message parents", "By SMS, Telegram and the app", MessageSquareText], ["notice", "Post a notice", "In the app, free", Megaphone], ["event", "Add an event", "On the calendar", CalendarDays]] as const)
+            .filter(([k]) => isAdmin || k === "notice").map(([k, label, hint, Icon]) => (
+              <SoftLink key={k} href={write === k ? "/comms" : `/comms?write=${k}`} aria-current={write === k ? "true" : undefined}
+                className={cn("flex flex-col gap-1.5 rounded-lg px-3 py-3 shadow-[var(--shadow-sm)] sm:px-4", write === k ? "bg-primary text-primary-foreground" : "bg-card hover:bg-muted/60")}>
+                <Icon size={19} className={write === k ? "" : "text-primary"} />
+                <span className="text-[14.5px] font-semibold leading-tight">{label}</span>
+                <span className={cn("text-[13px] leading-snug max-sm:hidden", write === k ? "opacity-85" : "text-muted-foreground")}>{hint}</span>
+              </SoftLink>
+            ))}
+        </nav>
+      )}
+      {write === "notice" && canPost && (
+        <Card className="mb-6"><h2 className="text-[17px] font-semibold">Post a notice</h2>
+              <form action={postAnnouncement.bind(null, slug)} className="mt-3 space-y-2.5">
+                <Field label="Title"><input name="title" required className={inputCls} /></Field>
+                <Field label="What do you want to say?"><textarea name="body" rows={3} required className={inputCls} /></Field>
+                <Field label="Who sees it">{audienceChips}</Field>
+                <SubmitButton className={btnCls + " w-full"} pendingText="Sending…">Post the notice</SubmitButton>
+                <p className="text-[14px] text-muted-foreground">It shows in the app the next time they open it, and stays until they tap Seen. No SMS is sent.</p>
+              </form>
+        </Card>
+      )}
+      {write === "event" && isAdmin && (
+        <Card className="mb-6"><h2 className="text-[17px] font-semibold">Add an event</h2>
+                <form action={createEvent.bind(null, slug)} className="mt-3 space-y-2.5">
+                  <Field label="Event title"><input name="title" required className={inputCls} /></Field>
+                  <Field label="Starts"><input name="startsAt" type="datetime-local" required className={inputCls} /></Field>
+                  <Field label="Who it is for">{audienceChips}</Field>
+                  <SubmitButton className={btnCls + " w-full"} pendingText="Adding…">Add event</SubmitButton>
+                </form>
+        </Card>
+      )}
+      {write === "sms" && isAdmin && (
+        <Card className="mb-6"><h2 id="message" className="scroll-mt-24 text-[17px] font-semibold">Message all parents</h2>
+                <BlastForm key={text} initial={text?.slice(0, 1000)} action={sendBlast.bind(null, slug)} schoolName={school.name} reach={pingReach!} emails={emails} />
+        </Card>
+      )}
         <div className="space-y-3">
           {feed.map((item, i) => {
             if (item.type === "ann") {
               const a = item.a;
               return (
-                <div key={`a${a.id}`} className="rounded-lg border-l-4 border-primary bg-card p-4 shadow-[var(--shadow-sm)]">
+                <div key={`a${a.id}`} className="rounded-lg bg-card p-4 shadow-[var(--shadow-sm)]">
                   <div className="flex items-start gap-3">
                     <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-primary">
                       <Megaphone size={15} />
                     </span>
                     <div className="min-w-0">
-                      <p className="font-medium">{a.title}
-                        <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[11.5px] font-normal text-muted-foreground">
-                          {a.classId ? className.get(a.classId) : "School-wide"}
-                        </span>
-                      </p>
-                      <p className="mt-0.5 text-sm text-muted-foreground">{a.body}</p>
-                      <div className="mt-1 flex items-center gap-2 text-[12px] text-faint" data-nums="">
-                        {a.createdAt.toISOString().slice(0, 10)}
+                      <p className="text-[15.5px] font-semibold">{a.title}</p>
+                      <p className="mt-0.5 whitespace-pre-wrap text-[15px]">{a.body}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[13.5px] text-muted-foreground" data-nums="">
+                        <span>{fmtDate(a.createdAt, { weekday: true })} · {a.classId ? className.get(a.classId) : "Whole school"}</span>
                         {acked.has(a.id) ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11.5px] font-medium text-success">
-                            <CheckCircle2 size={11} /> Acknowledged
+                            <CheckCircle2 size={11} /> Seen
                           </span>
                         ) : (
                           <form action={acknowledgeOne.bind(null, slug, a.id)} className="inline">
                             <SubmitButton pendingText="…"
-                              className="rounded-full border border-primary/40 px-2 py-0.5 text-[11.5px] font-medium text-primary hover:bg-brand-soft">
-                              Acknowledge
+                              className="rounded-full border border-primary/40 min-h-9 px-3 text-[14px] font-medium text-primary hover:bg-brand-soft">
+                              Mark as seen
                             </SubmitButton>
                           </form>
                         )}
@@ -141,13 +179,13 @@ export default async function Comms({ params, searchParams }: {
                 <div key={`e${e.id}`} className="rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
                   <div className="flex items-center gap-3.5">
                     <span className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-lg border border-border bg-muted/60">
-                      <span className="text-[10px] font-bold tracking-wider text-danger">{MONTHS[d.getMonth()]}</span>
-                      <span className="text-lg font-bold leading-none" data-nums="">{d.getDate()}</span>
+                      <span className="text-[10px] font-bold tracking-wider text-danger">{MONTHS[d.getUTCMonth()]}</span>
+                      <span className="text-lg font-bold leading-none" data-nums="">{d.getUTCDate()}</span>
                     </span>
                     <div className="min-w-0">
-                      <p className="font-medium"><CalendarDays size={13} className="mr-1 inline text-muted-foreground" />{e.title}</p>
+                      <p className="font-medium">{e.title}</p>
                       <p className="mt-0.5 text-[13.5px] text-muted-foreground" data-nums="">
-                        {d.toISOString().slice(0, 16).replace("T", " · ")} · {e.classId ? className.get(e.classId) : "School-wide"}
+                        {fmtDate(d, { weekday: true })}, {fmtTime(d)} · {e.classId ? className.get(e.classId) : "Whole school"}
                       </p>
                     </div>
                   </div>
@@ -165,9 +203,9 @@ export default async function Comms({ params, searchParams }: {
                       <MessageSquareText size={14} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-[14px] font-semibold">
                         Message to parents
-                        <span className="ml-2 font-normal normal-case" data-nums="">{m.createdAt.toISOString().slice(0, 10)}</span>
+                        <span className="ml-2 font-normal normal-case" data-nums="">{fmtDate(m.createdAt, { weekday: true })}</span>
                       </p>
                       <p className="mt-0.5 whitespace-pre-wrap text-sm text-muted-foreground">{m.body}</p>
                       <details className="mt-2 text-[14px]">
@@ -199,9 +237,9 @@ export default async function Comms({ params, searchParams }: {
                     {isEmail ? <Mail size={14} /> : <MessageSquareText size={14} />}
                   </span>
                   <div className="min-w-0">
-                    <p className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      {isEmail ? "Email" : "SMS"} to guardians
-                      <span className="ml-2 font-normal normal-case" data-nums="">{String(b.n)} recipients · {new Date(b.at).toISOString().slice(0, 10)}</span>
+                    <p className="text-[14px] font-semibold">
+                      {isEmail ? "Email" : "SMS"} to parents
+                      <span className="ml-2 font-normal normal-case" data-nums="">{String(b.n)} parents · {fmtDate(new Date(b.at), { weekday: true })}</span>
                     </p>
                     <p className="mt-0.5 text-sm text-muted-foreground">{b.body}</p>
                   </div>
@@ -211,46 +249,6 @@ export default async function Comms({ params, searchParams }: {
           })}
           {feed.length === 0 && <Empty art="empty-notices" title="Nothing on the board yet" hint="Announcements, events and messages to parents will appear here." />}
         </div>
-      </div>
-
-      {(canPost || isAdmin) && (
-        <div className="space-y-4">
-          {canPost && (
-            <Card>
-              <h2 className="flex items-center gap-2 font-semibold"><Megaphone size={15} className="text-primary" /> Post an announcement</h2>
-              <form action={postAnnouncement.bind(null, slug)} className="mt-3 space-y-2.5">
-                <Field label="Title"><input name="title" required className={inputCls} /></Field>
-                <Field label="Notice"><textarea name="body" rows={3} required className={inputCls} /></Field>
-                <Field label="Who sees it">{audienceChips}</Field>
-                <SubmitButton className={btnCls + " w-full"} pendingText="Sending…">Send</SubmitButton>
-                <p className="text-[12.5px] text-muted-foreground">
-                  Shows to everyone it concerns the next time they open the app, until acknowledged.
-                </p>
-              </form>
-            </Card>
-          )}
-          {isAdmin && (
-            <>
-              <Card>
-                <h2 className="flex items-center gap-2 font-semibold"><CalendarDays size={15} className="text-danger" /> Add an event</h2>
-                <form action={createEvent.bind(null, slug)} className="mt-3 space-y-2.5">
-                  <Field label="Event title"><input name="title" required className={inputCls} /></Field>
-                  <Field label="Starts"><input name="startsAt" type="datetime-local" required className={inputCls} /></Field>
-                  <Field label="Who it is for">{audienceChips}</Field>
-                  <SubmitButton className={btnCls + " w-full"} pendingText="Adding…">Add event</SubmitButton>
-                </form>
-              </Card>
-              <Card>
-                <h2 id="message" className="flex scroll-mt-24 items-center gap-2 font-semibold"><MessageSquareText size={15} className="text-muted-foreground" /> Message all parents</h2>
-                <BlastForm key={text} initial={text?.slice(0, 1000)} action={sendBlast.bind(null, slug)} schoolName={school.name} reach={pingReach!} emails={emails} />
-                <p className="mt-2 text-[13px] text-muted-foreground">
-                  Goes only to {school.name}&apos;s parents, signed with the school&apos;s name.
-                </p>
-              </Card>
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }

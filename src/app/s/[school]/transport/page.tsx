@@ -3,7 +3,9 @@ import { db } from "@/db";
 import { routes, routeStudents, students } from "@/db/schema";
 import { requireModule } from "@/core/school-context";
 import { addRoute, assignToRoute } from "./actions";
-import { Card, Field, PageHeader, inputCls, btnCls } from "@/ui/kit";
+import { childNames } from "@/core/find-child";
+import { Fold } from "@/ui/person";
+import { Card, Empty, Field, PageHeader, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 
 export default async function Transport({ params }: { params: Promise<{ school: string }> }) {
@@ -18,37 +20,38 @@ export default async function Transport({ params }: { params: Promise<{ school: 
       .where(and(eq(routeStudents.schoolId, school.id), eq(students.status, "active"))),
   ]);
 
+  const names = await childNames(school.id);
+
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Transport" sub={`${rts.length} routes`} />
-      <div className="grid gap-4 md:grid-cols-2">
-        {rts.map((r) => {
-          const kids = assigned.filter((a) => a.routeId === r.id);
-          return (
-            <Card key={r.id}>
-              <p className="font-medium">{r.name}</p>
-              <p className="text-xs text-muted-foreground">{r.driverName ?? "No driver"} {r.driverPhone && `· ${r.driverPhone}`} · {kids.length} students</p>
-              <ul className="mt-2 text-sm text-muted-foreground">
-                {kids.slice(0, 8).map((k, i) => <li key={i}>{k.lastName}, {k.firstName}</li>)}
-                {kids.length > 8 && <li>… +{kids.length - 8} more</li>}
-              </ul>
-              <form action={assignToRoute.bind(null, slug, r.id)} className="mt-2 flex gap-1">
-                <input name="admissionNo" placeholder="ADM0001"
-                  className="w-24 rounded-md border border-border px-2 py-1 text-xs" />
-                <SubmitButton className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground">Assign</SubmitButton>
-              </form>
-            </Card>
-          );
-        })}
-      </div>
+      <PageHeader title="Transport" sub="Bus routes, drivers and who rides." />
+      {rts.length > 0 ? (
+        <div className="rounded-lg bg-card px-4 shadow-[var(--shadow-sm)]">
+          {rts.map((r) => {
+            const kids = assigned.filter((a) => a.routeId === r.id);
+            return (
+              <Fold key={r.id} title={r.name} hint={`${kids.length} ${kids.length === 1 ? "child" : "children"}${r.driverName ? ` · ${r.driverName}` : " · no driver yet"}`}>
+                {r.driverPhone && <p className="mb-3"><a href={`tel:${r.driverPhone.replace(/\s/g, "")}`} className={btnGhostCls}>Call {r.driverName ?? "the driver"}, {r.driverPhone}</a></p>}
+                {kids.length > 0 && <p className="mb-3 text-[15px]">{kids.map((k) => `${k.firstName} ${k.lastName}`).sort().join(", ")}</p>}
+                <form action={assignToRoute.bind(null, slug, r.id)} className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1 sm:max-w-80"><Field label="Add a child"><input name="child" list="children" required autoComplete="off" placeholder="Type the child's name" className={inputCls} /></Field></div>
+                  <SubmitButton className={btnCls} pendingText="Adding…">Add</SubmitButton>
+                </form>
+              </Fold>
+            );
+          })}
+        </div>
+      ) : <Empty art="empty-students" title="No bus routes yet" hint="Add a route and its driver, then put the children who ride on it. Only they are billed for the bus." />}
       <Card className="mt-5">
-        <form action={addRoute.bind(null, slug)} className="flex items-end gap-2">
-          <Field label="Route name"><input name="name" placeholder="Route 1 — Adenta" required className={inputCls} /></Field>
-          <Field label="Driver"><input name="driverName" className={inputCls} /></Field>
-          <Field label="Driver phone"><input name="driverPhone" className={inputCls} /></Field>
-          <SubmitButton className={btnCls}>Add route</SubmitButton>
+        <h2 className="text-[16px] font-semibold">Add a route</h2>
+        <form action={addRoute.bind(null, slug)} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+          <Field label="Where it goes"><input name="name" placeholder="Adenta and Madina" required className={inputCls} /></Field>
+          <Field label="Driver" optional><input name="driverName" className={inputCls} /></Field>
+          <Field label="Driver's phone" optional><input name="driverPhone" type="tel" className={inputCls} /></Field>
+          <SubmitButton className={btnCls} pendingText="Adding…">Add route</SubmitButton>
         </form>
       </Card>
+      <datalist id="children">{names.map((n) => <option key={n} value={n} />)}</datalist>
     </div>
   );
 }

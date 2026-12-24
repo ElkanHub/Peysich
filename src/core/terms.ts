@@ -80,7 +80,7 @@ export const getWorkingTerm = cache(async (schoolId: string) => {
   const all = await listTerms(schoolId);
   if (!all.length) return null;
   const t = all.find((x) => x.state === "open" || x.state === "ended")
-    ?? all.find((x) => x.state === "closed")
+    ?? all.find((x) => x.state === "closed" && x.openedAt)
     ?? [...all].reverse().find((x) => x.state === "upcoming")
     ?? all[0];
   return { ...t, writable: termWritable(t, await schoolTodayById(schoolId)) };
@@ -176,7 +176,7 @@ export async function reopenTerm(schoolId: string, termId: string, by: { id: str
   if (!t || t.state !== "closed") throw new Error("Only a closed term can be reopened.");
   const open = all.find((x) => x.state === "open" || x.state === "ended");
   if (open) throw new Error(`Close ${open.name} first — one term at a time.`);
-  await db.update(terms).set({ closedAt: null, closedBy: null, closeSummary: null, scoresLocked: false, isCurrent: true }).where(eq(terms.id, termId));
+  await db.update(terms).set({ closedAt: null, closedBy: null, closeSummary: null, scoresLocked: false, isCurrent: true, openedAt: t.openedAt ?? new Date() }).where(eq(terms.id, termId));
   await db.update(academicYears).set({ closedAt: null }).where(eq(academicYears.id, t.yearId));
   await audit(schoolId, by.id, "term.reopen", { termId, termName: t.name, year: t.year.name, reason, by: by.name });
   await pingTeam(schoolId, "term_reopened", { term: t.name, year: t.year.name, who: by.name }, "/");
@@ -291,6 +291,6 @@ export async function unclosedTerms(schoolId: string) {
 /** What the term picker offers: every term that has started, newest first
  *  (and the one being looked at, whatever its state). */
 export async function pickerTerms(schoolId: string, active?: string) {
-  return (await listTerms(schoolId)).filter((t) => t.state !== "upcoming" || t.id === active)
+  return (await listTerms(schoolId)).filter((t) => t.openedAt || t.id === active)
     .map((t) => ({ id: t.id, name: t.name, year: t.year.name, state: t.state }));
 }

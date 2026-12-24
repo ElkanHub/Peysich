@@ -40,9 +40,9 @@ export async function closeTermAction(slug: string, termId: string, f: FormData)
 export async function reopenTermAction(slug: string, termId: string, f: FormData) {
   const { school, user } = await requireSchool(slug, ["admin"]);
   const reason = String(f.get("reason") ?? "").trim();
-  if (!reason) back("/settings", "Say why before reopening.", true);
+  if (!reason) back("/settings?s=calendar", "Say why before reopening.", true);
   try { await reopenTerm(school.id, termId, user, reason); }
-  catch (e) { back("/settings", (e as Error).message, true); }
+  catch (e) { back("/settings?s=calendar", (e as Error).message, true); }
   revalidatePath("/"); revalidatePath("/settings"); revalidatePath("/archives");
   back("/", "The term is open again for corrections. Close it from Home when the change is done.");
 }

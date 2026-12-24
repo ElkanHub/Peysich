@@ -1,5 +1,7 @@
+import { nextYearDates, nextYearName } from "@/core/year";
 import { TestDateCard } from "./test-date-card";
-import { schoolToday } from "@/core/clock";
+import { schoolToday, testDateOf } from "@/core/clock";
+import { fmtDate } from "@/lib/day";
 import { eq, and, sql } from "drizzle-orm";
 import { ChevronDown } from "lucide-react";
 import { db } from "@/db";
@@ -7,7 +9,7 @@ import {
   academicYears, terms, levels, classes, subjects, staff, gradingSchemes, rooms,
   students, enrollments, teachingAssignments, assessments,
 } from "@/db/schema";
-import { requireSchool, getCurrentTerm } from "@/core/school-context";
+import { requireSchool } from "@/core/school-context";
 import { termWeeks, getSchoolHours } from "@/core/calendar";
 import { LEVEL_TEMPLATE } from "@/lib/levels";
 import { createYear, setupLevels, addClass, saveBranding } from "../actions";
@@ -25,7 +27,7 @@ import { presetOf } from "./preset-of";
 import { adminAccess, user as userTable } from "@/db/schema";
 import { TAB_KEYS, FEE_ACTION_LABELS, ACCESS_PRESETS, type FeeActionKey } from "@/core/access-const";
 import Link from "next/link";
-import { Field, PageHeader, Badge, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Field, PageHeader, Badge, Row, RowList, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import { GradingEditor } from "./grading";
 import { LogoUploader } from "./logo";
@@ -58,32 +60,93 @@ function groupOf(l: { code: string; preschool: boolean }) {
 const ROOM_KINDS = [["classroom", "Classroom"], ["science_lab", "Science lab"], ["ict_lab", "ICT lab"],
   ["library", "Library"], ["hall", "Hall"], ["office", "Office"], ["other", "Other"]] as const;
 
-/** One accordion section: a named drawer that opens to its settings. */
-function Section({ title, hint, children, defaultOpen, danger }: {
-  title: string; hint: string; children: React.ReactNode; defaultOpen?: boolean; danger?: boolean;
-}) {
+/** One section, on a screen of its own. */
+function Section({ id, at, children }: { id: string; at: string; children: React.ReactNode }) {
+  if (id !== at) return null;
+  return <div className="rounded-xl bg-card p-4 shadow-[var(--shadow-md)] sm:p-5">{children}</div>;
+}
+
+/** Every setting, in the words a person would look for. `tab` keeps older links working. */
+const INDEX: { group: string; tab: string; rows: [key: string, title: string, sub: string, href?: string][] }[] = [
+  { group: "The school year", tab: "academics", rows: [
+    ["calendar", "Term dates", "When each term starts and ends"],
+    ["plan", "Term plan", "Mid-term break, exams, when scores are due", "/calendar/plan"],
+    ["hours", "School hours", "When the day starts and closes"],
+    ["yearend", "Close the year", "Move every class up at the end of the year", "/settings/promotion"],
+  ] },
+  { group: "Classes and lessons", tab: "academics", rows: [
+    ["classes", "Classes", "Add, rename, and give each a room"],
+    ["subjects", "Subjects", "What the school teaches"],
+    ["teaching", "Who teaches what", "Class teachers and subject teachers", "/staff/allocations"],
+    ["day", "The school day", "Periods, breaks and subjects for each section", "/settings/timetable"],
+    ["rooms", "Rooms", "Classrooms, labs and halls"],
+  ] },
+  { group: "Marks", tab: "academics", rows: [
+    ["tests", "Tests and exams", "Which tests count, and how much", "/settings/assessment"],
+    ["grades", "Grades", "The grade and remark each score earns"],
+  ] },
+  { group: "How the school looks", tab: "school", rows: [
+    ["identity", "Crest, colour and contacts", "On every report card, bill and receipt"],
+    ["signatures", "Signatures and stamp", "Signed once, printed on every paper"],
+  ] },
+  { group: "People", tab: "team", rows: [
+    ["people", "Who helps run the school", "Logins for a cashier, bursar or secretary"],
+  ] },
+];
+const TITLES = new Map(INDEX.flatMap((g) => g.rows).map((r) => [r[0], r]));
+
+/** A new school year: name and two dates, already filled in with the usual Ghana
+ *  year (or the one after the last), so most schools only check and tap. */
+function NewYear({ slug, today, first, last }: { slug: string; today: string; first?: boolean; last?: { name: string; startsAt: string; endsAt: string } }) {
+  const y = Number(today.slice(0, 4)) - (today.slice(5) > "07-30" ? 0 : 1);
+  const s = last ? { ...nextYearDates([last])[0], name: nextYearName(last.name, last.startsAt) } : { name: `${y}/${y + 1}`, startsAt: `${y}-09-08`, endsAt: `${y + 1}-07-30` };
   return (
-    <details open={defaultOpen} className="group rounded-xl bg-card shadow-[var(--shadow-md)]">
-      <summary className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-xl px-4 py-3.5 transition-colors hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0">
-          <span className={`font-semibold ${danger ? "text-danger" : ""}`}>{title}</span>
-          <span className="block text-[13.5px] text-muted-foreground">{hint}</span>
-        </span>
-        <ChevronDown size={16} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="border-t border-border px-4 pb-4 pt-4">{children}</div>
-    </details>
+    <form action={createYear.bind(null, slug)} className="mt-2 grid grid-cols-2 gap-3">
+      {first && <p className="col-span-2 text-[15px]">When does your school year begin and end? We have filled in the usual dates. Change what is different.</p>}
+      <div className="col-span-2 sm:col-span-1"><Field label="School year"><input name="name" defaultValue={s.name} required className={inputCls} /></Field></div>
+      <span className="max-sm:hidden" />
+      <Field label="First day"><input name="startsAt" type="date" defaultValue={s.startsAt} required className={inputCls} /></Field>
+      <Field label="Last day"><input name="endsAt" type="date" defaultValue={s.endsAt} required className={inputCls} /></Field>
+      <div className="col-span-2">
+        <SubmitButton className={btnCls + " w-full sm:w-auto"} pendingText="Making the terms…">{first ? "Save and make the three terms" : "Add this year"}</SubmitButton>
+        <p className="mt-2 text-[14px] text-muted-foreground">Three terms are made, with holidays between them. You can change every date afterwards.</p>
+      </div>
+    </form>
   );
 }
 
+/** A small button inside a settings row: a thumb can still hit it. */
+const mini = "inline-flex min-h-10 items-center justify-center rounded-md border border-border bg-card px-3 text-[14px] font-medium hover:bg-muted";
+const miniDanger = "inline-flex min-h-10 items-center px-2 text-[14px] font-medium text-danger underline-offset-2 hover:underline";
+const more = "flex min-h-13 cursor-pointer select-none items-center justify-between gap-3 py-2 [&::-webkit-details-marker]:hidden";
+
 export default async function Settings({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ err?: string; tab?: string }>;
+  searchParams: Promise<{ err?: string; tab?: string; s?: string }>;
 }) {
   const { school: slug } = await params;
-  const { err, tab: rawTab } = await searchParams;
-  const tab = ["school", "academics", "team", "yearend"].includes(rawTab ?? "") ? rawTab! : "academics";
-  const { school, user } = await requireSchool(slug, ["admin"]);
+  const { err, tab, s } = await searchParams;
+  const { school, user, modules } = await requireSchool(slug, ["admin"]);
+  // a link from before each section had its own screen, or an error that names no section
+  const at = s && (TITLES.has(s) || s === "test-date") ? s : tab === "team" ? "people" : err === "hours" ? "hours" : err?.startsWith("term") ? "calendar"
+    : err?.startsWith("subj") ? "subjects" : err?.startsWith("level") || err?.startsWith("class") ? "classes" : null;
+  if (!at) {
+    const testing = testDateOf(school);
+    return (
+      <div className="max-w-3xl">
+        <PageHeader title="School settings" sub="Pick what you want to change." />
+        {school.isTest && (
+          <RowList className="mb-6"><Row href="/settings?s=test-date" title="Test date" sub={testing ? `The school stands on ${fmtDate(testing, { weekday: true, year: true })}` : "Off. The app follows the real date"} /></RowList>
+        )}
+        {INDEX.map((g) => (
+          <section key={g.group} className="mb-6">
+            <h2 className="mb-2 px-1 text-[14px] font-medium text-muted-foreground">{g.group}</h2>
+            <RowList>{g.rows.filter(([key]) => (key !== "day" || modules.has("timetable")) && (key !== "tests" || modules.has("assessment"))).map(([key, title, sub, href]) => <Row key={key} href={href ?? `/settings?s=${key}`} title={title} sub={sub} />)}</RowList>
+          </section>
+        ))}
+      </div>
+    );
+  }
   const [teamUsers, teamGrants] = await Promise.all([
     db.select({ id: userTable.id, name: userTable.name, email: userTable.email, username: userTable.username })
       .from(userTable).where(and(eq(userTable.schoolId, school.id), eq(userTable.role, "admin"))),
@@ -116,7 +179,6 @@ export default async function Settings({ params, searchParams }: {
       .groupBy(assessments.subjectId),
   ]);
   const [scheme] = await db.select().from(gradingSchemes).where(eq(gradingSchemes.schoolId, school.id));
-  const current = await getCurrentTerm(school.id);
   const hours = getSchoolHours(school.settings);
   const b = school.branding;
   const logoUrl = b.logoUrl && r2Enabled ? await presignDownload(b.logoUrl) : null;
@@ -140,30 +202,15 @@ export default async function Settings({ params, searchParams }: {
 
   return (
     <div className="max-w-3xl space-y-3">
-      <PageHeader title="School settings" sub="Every section opens on its own — find what you need, change it, close it" />
+      <PageHeader title={at === "test-date" ? "Test date" : TITLES.get(at)![1]} sub={at === "test-date" ? undefined : `${TITLES.get(at)![2]}.`} back={{ href: "/settings", label: "School settings" }} />
 
       {err && ERR[err] && (
-        <p className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{ERR[err]}</p>
+        <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{ERR[err]}</p>
       )}
 
-      {/* one page, one job — settings split by decision, tab in the URL */}
-      <nav className="chip-row mb-5 flex flex-wrap gap-1 border-b border-border">
-        {([["academics", "Academics", "/settings"], ["school", "School & identity", "/settings?tab=school"],
-          ["team", "People", "/settings?tab=team"], ["yearend", "End of year", "/settings?tab=yearend"]] as const)
-          .map(([key, label, href]) => (
-            <Link key={key} href={href}
-              className={`border-b-2 px-3.5 py-2 text-[14px] font-medium transition-colors ${tab === key
-                ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-              {label}
-            </Link>
-          ))}
-      </nav>
-
-      {tab === "academics" && <>
-      {school.isTest && <TestDateCard slug={slug} school={school} />}
+      {at === "test-date" && school.isTest && <TestDateCard slug={slug} school={school} />}
       {/* ── 1 · academic calendar ── */}
-      <Section title="Academic calendar" defaultOpen={!current}
-        hint="Years, terms and their start/end dates — the active term, week numbers and registers follow these">
+      <Section id="calendar" at={at}>
         {yearsSorted.map((y) => (
           // years that are over fold away: ten years on, this list is still short
           <details key={y.id} className="mb-3" open={tms.some((t) => t.yearId === y.id && termState(t, today) !== "closed")}>
@@ -221,28 +268,19 @@ export default async function Settings({ params, searchParams }: {
             ))}
           </details>
         )}
-        <p className="mb-4 text-[13.5px] text-muted-foreground">
-          A term <b>opens by itself on its first day</b> and runs to its last day. After that you have three weeks for
-          corrections, then you <b>close it from Home</b> and it goes to Archives. One term is open at a time.
-        </p>
-        <p className="mb-4 text-[14px]"><Link href="/calendar/plan" className="font-medium text-primary">Set the mid-term break, exams and when scores are due →</Link></p>
-        <form action={createYear.bind(null, slug)} className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-3">
-          <Field label="New year name"><input name="name" placeholder="2027/2028" required className={inputCls} /></Field>
-          <Field label="Starts"><input name="startsAt" type="date" required className={inputCls} /></Field>
-          <Field label="Ends"><input name="endsAt" type="date" required className={inputCls} /></Field>
-          <div className="sm:col-span-3">
-            <SubmitButton className={btnCls + " w-full sm:w-auto"}>Create year</SubmitButton>
-            <p className="mt-1.5 text-[13px] text-muted-foreground">Three terms are created with it, with holidays between them. Adjust their dates above.</p>
-          </div>
-        </form>
+        {yrs.length > 0 && <>
+          <p className="mb-4 text-[14.5px] text-muted-foreground">
+            A term <b>opens by itself on its first day</b>. After its last day you have three weeks for corrections, then you <b>close it from Home</b>.
+          </p>
+        </>}
+        {yrs.length === 0
+          ? <NewYear slug={slug} today={today} first />
+          : <details className="border-t border-border pt-3"><summary className="flex min-h-10 cursor-pointer items-center text-[15px] font-medium text-primary">Add another year</summary><NewYear slug={slug} today={today} last={yearsSorted[0]} /></details>}
       </Section>
 
-      </>}
 
-      {tab === "school" && <>
       {/* ── 2 · school hours ── */}
-      <Section title="School hours"
-        hint={`The school day runs ${hours.open}–${hours.close} — dashboards count down to closing from this`}>
+      <Section id="hours" at={at}>
         <form action={saveSchoolHours.bind(null, slug)} className="flex flex-wrap items-end gap-3">
           <Field label="Doors open"><input name="open" type="time" defaultValue={hours.open} required className={inputCls} /></Field>
           <Field label="School closes"><input name="close" type="time" defaultValue={hours.close} required className={inputCls} /></Field>
@@ -254,13 +292,9 @@ export default async function Settings({ params, searchParams }: {
         </p>
       </Section>
 
-      </>}
 
-      {tab === "team" && <>
       {/* ── team & access ── */}
-      <div id="team" />
-      <Section title="People who help run the school"
-        hint="Cashiers, bursars and office staff get their own login, limited to their job">
+      <Section id="people" at={at}>
         <ul className="mb-5 space-y-3">
           {teamUsers.map((m) => {
             const g = grantOf.get(m.id);
@@ -313,105 +347,84 @@ export default async function Settings({ params, searchParams }: {
         </div>
       </Section>
 
-      </>}
 
-      {tab === "academics" && <>
       {/* ── 3 · structure: levels & classes ── */}
-      <Section title="Classes"
-        hint="The GES ladder your school runs, each level's classes, class teachers and rooms">
-        <p className="mb-3 text-[14px] text-muted-foreground">
-          Renames reflect everywhere instantly; removals are blocked while history depends on them.
-        </p>
+      <Section id="classes" at={at}>
         {lvs.length === 0 ? (
           <form action={setupLevels.bind(null, slug)}>
-            <p className="text-sm text-muted-foreground">Tick the levels your school runs — one class per level and the standard subject list are created for you.</p>
-            <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+            <p className="text-[15px]">Untick what your school does not have. You get one class for each, and the usual subjects. A second class (Basic 1 B) can be added after.</p>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {LEVEL_TEMPLATE.map(([code, name]) => (
-                <label key={code} className="flex items-center gap-2">
-                  <input type="checkbox" name={`lv_${code}`} defaultChecked /> {name}
+                <label key={code} className="flex min-h-11 items-center gap-2.5 rounded-md border border-border px-3 text-[15px] has-checked:border-primary/40 has-checked:bg-brand-soft">
+                  <input type="checkbox" name={`lv_${code}`} defaultChecked className="h-4 w-4 accent-[var(--brand)]" /> {name}
                 </label>
               ))}
             </div>
-            <SubmitButton className={btnCls + " mt-4"}>Create structure</SubmitButton>
+            <SubmitButton className={btnCls + " mt-4 w-full sm:w-auto"} pendingText="Making the classes…">Save my classes</SubmitButton>
           </form>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-6">
             {groups.map(({ g, ls }) => (
               <div key={g}>
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{g}</p>
-                <div className="mt-1.5 space-y-3">
-                  {ls.map((l) => {
-                    const myClasses = cls.filter((c) => c.levelId === l.id);
+                <h2 className="text-[14px] font-medium text-muted-foreground">{g}</h2>
+                <div className="divide-y divide-border">
+                  {ls.flatMap((l) => cls.filter((c) => c.levelId === l.id).sort((a, b) => a.name.localeCompare(b.name)).map((c) => {
+                    const kids = kidsOf.get(c.id) ?? 0, removable = kids === 0 && !(enrolsOf.get(c.id) ?? 0);
                     return (
-                      <div key={l.id} className="rounded-lg border border-border p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <form action={updateLevel.bind(null, slug, l.id)} className="flex min-w-0 flex-wrap items-center gap-2">
-                            <input name="name" defaultValue={l.name}
-                              className="min-w-0 flex-1 rounded-md border border-border px-2 py-1.5 text-sm font-medium sm:w-36 sm:flex-none" />
-                            <label className="flex items-center gap-1.5 text-[13px] text-muted-foreground"
-                              title="Preschool levels use skills-based report cards instead of scored subjects">
-                              <input type="checkbox" name="preschool" defaultChecked={l.preschool} /> skills-based reports
-                            </label>
-                            <SubmitButton className="rounded border border-border px-2 py-1 text-xs hover:bg-muted">Save</SubmitButton>
+                      <details key={c.id} className="group">
+                        <summary className={more}>
+                          <span className="min-w-0"><span className="block text-[15.5px] font-medium">{c.name}</span>
+                            <span className="block truncate text-[13.5px] text-muted-foreground" data-nums="">{kids} {kids === 1 ? "child" : "children"} · {tchs.find((t) => t.id === c.classTeacherId)?.name ?? "no class teacher"}{c.roomId ? ` · ${rms.find((r) => r.id === c.roomId)?.name ?? ""}` : ""}</span></span>
+                          <ChevronDown size={16} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                        </summary>
+                        <div className="space-y-3 pb-4">
+                          <form action={renameClass.bind(null, slug, c.id)} className="flex items-end gap-2">
+                            <div className="min-w-0 flex-1"><Field label="Class name"><input name="name" defaultValue={c.name} required className={inputCls} /></Field></div>
+                            <SubmitButton className={mini} pendingText="Saving…">Rename</SubmitButton>
                           </form>
-                          {myClasses.length === 0 ? (
-                            <form action={deleteLevel.bind(null, slug, l.id)}>
-                              <SubmitButton className="rounded border border-border px-2 py-1 text-xs text-danger hover:bg-muted">
-                                Remove level
-                              </SubmitButton>
+                          {rms.length > 0 && (
+                            <form action={setClassRoom.bind(null, slug, c.id)} className="flex items-end gap-2">
+                              <div className="min-w-0 flex-1"><Field label="Room"><select name="roomId" defaultValue={c.roomId ?? ""} className={inputCls}>
+                                <option value="">No room</option>{rms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                              </select></Field></div>
+                              <SubmitButton className={mini} pendingText="Saving…">Save</SubmitButton>
                             </form>
-                          ) : (
-                            <span className="text-[12.5px] text-muted-foreground">{myClasses.length} class{myClasses.length > 1 ? "es" : ""}</span>
                           )}
+                          <p className="flex flex-wrap items-center gap-x-4 text-[14px]">
+                            <Link href={`/students?classId=${c.id}`} className="inline-flex min-h-10 items-center font-medium text-primary">See the children</Link>
+                            <Link href="/staff/allocations" className="inline-flex min-h-10 items-center font-medium text-primary">Choose its teacher</Link>
+                          </p>
+                          {removable
+                            ? <form action={deleteClass.bind(null, slug, c.id)}><SubmitButton className={miniDanger + " -ml-2"} pendingText="Removing…">Remove this class</SubmitButton></form>
+                            : <p className="text-[13.5px] text-muted-foreground">It has children or past records, so it cannot be removed.</p>}
                         </div>
-                        <div className="mt-2 space-y-1.5">
-                          {myClasses.map((c) => {
-                            const kids = kidsOf.get(c.id) ?? 0;
-                            const enrols = enrolsOf.get(c.id) ?? 0;
-                            const removable = kids === 0 && enrols === 0;
-                            return (
-                              <div key={c.id} className="grid grid-cols-1 gap-2 rounded-md bg-muted/40 px-2.5 py-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
-                                <form action={renameClass.bind(null, slug, c.id)} className="flex items-center gap-1.5">
-                                  <input name="name" defaultValue={c.name}
-                                    className="min-w-0 flex-1 rounded-md border border-border px-2 py-1.5 text-[13px] sm:w-32 sm:flex-none sm:py-1 sm:text-xs" />
-                                  <SubmitButton className="rounded border border-border px-2 py-1.5 text-[12px] hover:bg-muted sm:py-1">Rename</SubmitButton>
-                                </form>
-                                <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-                                  <span data-nums="">{kids} students</span>
-                                  <span>{tchs.find((t) => t.id === c.classTeacherId)?.name ?? "no class teacher"}</span>
-                                  <form action={setClassRoom.bind(null, slug, c.id)} className="flex items-center gap-1">
-                                    <select name="roomId" defaultValue={c.roomId ?? ""}
-                                      className="rounded-md border border-border px-1.5 py-0.5 text-[12px]">
-                                      <option value="">no room</option>
-                                      {rms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                                    </select>
-                                    <SubmitButton className="rounded border border-border px-1.5 py-0.5 text-[12px] hover:bg-muted">Set</SubmitButton>
-                                  </form>
-                                  {removable ? (
-                                    <form action={deleteClass.bind(null, slug, c.id)}>
-                                      <SubmitButton className="rounded border border-border px-1.5 py-0.5 text-[12px] text-danger hover:bg-muted">Remove</SubmitButton>
-                                    </form>
-                                  ) : (
-                                    <span title={`${enrols} enrolment records protect this class's history`}
-                                      className="cursor-help text-[12px] text-faint">protected</span>
-                                  )}
-                                </span>
-                              </div>
-                            );
-                          })}
-                          <form action={addClass.bind(null, slug)} className="flex items-center gap-1.5 pl-2.5">
-                            <input type="hidden" name="levelId" value={l.id} />
-                            <input name="name" placeholder={`${l.name} B`} required
-                              className="min-w-0 flex-1 rounded-md border border-dashed border-border px-2 py-1.5 text-[13px] sm:w-32 sm:flex-none sm:py-1 sm:text-xs" />
-                            <SubmitButton className="rounded border border-border px-2 py-1 text-[12px] hover:bg-muted">+ Add class</SubmitButton>
-                          </form>
-                        </div>
-                      </div>
+                      </details>
                     );
-                  })}
+                  }))}
                 </div>
               </div>
             ))}
+            <form action={addClass.bind(null, slug)} className="grid grid-cols-2 gap-3 border-t border-border pt-4">
+              <p className="col-span-2 text-[15px] font-semibold">Add a class</p>
+              <Field label="Level"><select name="levelId" required className={inputCls}>{lvs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
+              <Field label="Class name"><input name="name" placeholder={`${lvs[0].name} B`} required className={inputCls} /></Field>
+              <SubmitButton className={btnCls + " col-span-2 sm:justify-self-start"} pendingText="Adding…">Add class</SubmitButton>
+            </form>
+            <details className="group border-t border-border pt-1">
+              <summary className={more}><span><span className="block text-[15px] font-medium">Levels</span><span className="block text-[13.5px] text-muted-foreground">Rename a level, or add one of your own</span></span>
+                <ChevronDown size={16} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" /></summary>
+              <ul className="space-y-4 pb-5 pt-1">
+                {lvs.map((l) => (
+                  <li key={l.id}>
+                    <form action={updateLevel.bind(null, slug, l.id)} className="flex flex-wrap items-center gap-2">
+                      <input name="name" defaultValue={l.name} aria-label="Level name" className={inputCls + " min-w-0 flex-1 sm:w-48 sm:flex-none"} />
+                      <SubmitButton className={mini} pendingText="…">Save</SubmitButton>
+                      <label className="flex min-h-10 basis-full items-center gap-2 text-[14px] text-muted-foreground sm:basis-auto"><input type="checkbox" name="preschool" defaultChecked={l.preschool} /> Report card shows skills, not marks</label>
+                    </form>
+                    {!cls.some((c) => c.levelId === l.id) && <form action={deleteLevel.bind(null, slug, l.id)}><SubmitButton className={miniDanger + " -ml-2"} pendingText="Removing…">Remove {l.name}</SubmitButton></form>}
+                  </li>
+                ))}
+              </ul>
             <form action={addLevel.bind(null, slug)} className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-4">
               <Field label="New level name">
                 <input name="name" required list="level-suggestions" placeholder="Basic 7 (B7)" className={inputCls} />
@@ -419,113 +432,77 @@ export default async function Settings({ params, searchParams }: {
                   {templateLeft.map(([code, name]) => <option key={code} value={name} />)}
                 </datalist>
               </Field>
-              <Field label="Position after">
+              <Field label="Comes after">
                 <select name="afterId" className={inputCls}>
                   <option value="">At the top</option>
                   {lvs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                 </select>
               </Field>
-              <Field label="Report style">
+              <Field label="Report card">
                 <label className="flex h-10 items-center gap-2 text-sm">
-                  <input type="checkbox" name="preschool" /> Skills-based (preschool)
+                  <input type="checkbox" name="preschool" /> Skills, not marks
                 </label>
               </Field>
               <div className="flex items-end">
                 <SubmitButton className={btnGhostCls + " w-full"}>Add level</SubmitButton>
               </div>
             </form>
+            </details>
           </div>
         )}
       </Section>
 
-      </>}
 
-      {tab === "academics" && <>
       {/* ── 4 · subjects ── */}
-      <Section title="Subjects"
-        hint="The curriculum catalogue — renames flow into score sheets, allocations and the timetable">
-        <ul className="divide-y divide-border">
+      <Section id="subjects" at={at}>
+        <div className="divide-y divide-border">
           {subs.map((sub) => {
-            const allocs = allocsOf.get(sub.id) ?? 0;
-            const sheets = sheetsOf.get(sub.id) ?? 0;
-            const used = allocs + sheets > 0;
+            const allocs = allocsOf.get(sub.id) ?? 0, sheets = sheetsOf.get(sub.id) ?? 0;
             return (
-              <li key={sub.id} className="py-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <form action={renameSubject.bind(null, slug, sub.id)} className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-none">
-                    <input name="name" defaultValue={sub.name}
-                      className="min-w-0 flex-1 rounded-md border border-border px-2 py-1.5 text-sm sm:w-52 sm:flex-none sm:py-1" />
-                    <SubmitButton className="rounded border border-border px-2 py-1 text-xs hover:bg-muted">Rename</SubmitButton>
+              <details key={sub.id} className="group">
+                <summary className={more}>
+                  <span className="text-[15.5px] font-medium">{sub.name}</span>
+                  <ChevronDown size={16} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="space-y-2 pb-4">
+                  <form action={renameSubject.bind(null, slug, sub.id)} className="flex items-end gap-2">
+                    <div className="min-w-0 flex-1"><Field label="Subject name"><input name="name" defaultValue={sub.name} required className={inputCls} /></Field></div>
+                    <SubmitButton className={mini} pendingText="Saving…">Rename</SubmitButton>
                   </form>
-                  <span className="flex items-center gap-2">
-                    <span className="text-[13px] text-muted-foreground" data-nums="">
-                      {allocs} allocation{allocs === 1 ? "" : "s"} · {sheets} score sheet{sheets === 1 ? "" : "s"}
-                    </span>
-                    {used
-                      ? <Badge tone="warning">in use</Badge>
-                      : (
-                        <form action={deleteSubject.bind(null, slug, sub.id)}>
-                          <SubmitButton className="rounded border border-border px-2 py-1 text-xs text-danger hover:bg-muted">Remove</SubmitButton>
-                        </form>
-                      )}
-                  </span>
-                </div>
-                {used && (
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-[13px] text-danger">Remove anyway…</summary>
-                    <form action={deleteSubject.bind(null, slug, sub.id)}
-                      className="mt-1.5 flex flex-wrap items-center gap-2 rounded-md bg-danger/5 px-3 py-2 text-[13.5px]">
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" name="confirm" />
-                        Delete {sub.name}: its {allocs ? `${allocs} teacher allocation${allocs > 1 ? "s" : ""}` : ""}
-                        {allocs && sheets ? " and " : ""}{sheets ? `${sheets} score sheet${sheets > 1 ? "s" : ""} (with entered marks)` : ""} go too.
-                        Published report cards keep it.
+                  <form action={deleteSubject.bind(null, slug, sub.id)} className="text-[14px]">
+                    {allocs + sheets > 0 && (
+                      <label className="flex items-start gap-2 rounded-md bg-danger-soft px-3 py-2.5">
+                        <input type="checkbox" name="confirm" className="mt-1" />
+                        <span>Also delete {[allocs ? `${allocs} teacher allocation${allocs > 1 ? "s" : ""}` : "", sheets ? `${sheets} score sheet${sheets > 1 ? "s" : ""} with their marks` : ""].filter(Boolean).join(" and ")}. Report cards already sent keep the subject.</span>
                       </label>
-                      <SubmitButton className="rounded border border-danger/40 px-2 py-1 text-[12.5px] text-danger hover:bg-danger/10">
-                        Delete subject
-                      </SubmitButton>
-                    </form>
-                  </details>
-                )}
-              </li>
+                    )}
+                    <SubmitButton className={miniDanger + " -ml-2"} pendingText="Removing…">Remove {sub.name}</SubmitButton>
+                  </form>
+                </div>
+              </details>
             );
           })}
-        </ul>
+        </div>
         <form action={addSubject.bind(null, slug)} className="mt-3 flex items-end gap-2 border-t border-border pt-3">
           <div className="min-w-0 flex-1 sm:flex-none"><Field label="New subject"><input name="name" required placeholder="French" className={inputCls} /></Field></div>
           <SubmitButton className={btnGhostCls}>Add subject</SubmitButton>
         </form>
         <p className="mt-3">
           <a href="/staff/allocations" className="text-[14px] font-medium text-primary">
-            Assign class teachers & subject teachers → Teaching &amp; allocations
+            Choose who teaches each subject →
           </a>
         </p>
       </Section>
 
-      </>}
 
-      {tab === "academics" && <>
-      {/* ── 5 · day plan ── */}
-      <Section title="The school day"
-        hint="Per section: teaching mode, the school day's periods and breaks, and section subjects">
-        <p className="text-sm text-muted-foreground">
-          Per section (Preschool · Primary · JHS): class-teacher vs subject-teaching mode, the
-          school day&apos;s skeleton — assembly, periods, breaks, lunch — and which subjects the
-          section takes. Every timetable, score sheet and allocation grid reads from here.
-        </p>
-        <a href="/settings/timetable" className={btnCls + " mt-3 inline-block"}>Open day plan</a>
-      </Section>
-
-      </>}
-
-      {tab === "academics" && <>
       {/* ── 7 · rooms ── */}
-      <Section title="Rooms"
-        hint="Classrooms, labs and halls">
+      <Section id="rooms" at={at}>
         {rms.length > 0 && (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border">
             {rms.map((r) => (
-              <li key={r.id} className="rounded-md border border-border px-3 py-2">
+              <li key={r.id}><details className="group"><summary className={more}>
+                <span className="min-w-0"><span className="block text-[15.5px] font-medium">{r.name}</span><span className="block truncate text-[13.5px] text-muted-foreground">{[ROOM_KINDS.find(([v]) => v === r.kind)?.[1], r.capacity ? `${r.capacity} seats` : "", r.notes].filter(Boolean).join(" · ")}</span></span>
+                <ChevronDown size={16} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" /></summary>
                 <form action={updateRoom.bind(null, slug, r.id)}
                   className="grid grid-cols-1 items-end gap-2 sm:grid-cols-5">
                   <Field label="Name"><input name="name" defaultValue={r.name} className={inputCls} /></Field>
@@ -543,7 +520,7 @@ export default async function Settings({ params, searchParams }: {
                 <form action={deleteRoom.bind(null, slug, r.id)} className="mt-1 text-right">
                   <SubmitButton className="text-[12.5px] text-danger underline-offset-2 hover:underline">Remove room</SubmitButton>
                 </form>
-              </li>
+              </details></li>
             ))}
           </ul>
         )}
@@ -560,18 +537,9 @@ export default async function Settings({ params, searchParams }: {
         </form>
       </Section>
 
-      </>}
 
-      {tab === "academics" && <>
       {/* ── 6 · how marks become grades (tests & weights + the grade bands) ── */}
-      <Section title="How marks become grades"
-        hint="Which tests count and by how much, then the grade each score earns on the report card">
-        <p className="text-sm text-muted-foreground">
-          <b>Tests and weights</b> — per section, name the class tests and set their weights
-          (they must total 100 with the exam), or shape the preschool skills list.
-        </p>
-        <a href="/settings/assessment" className={btnGhostCls + " mt-2 inline-block"}>Edit tests &amp; weights</a>
-        <p className="mb-2 mt-5 border-t border-border pt-4 text-sm font-medium">Grade bands</p>
+      <Section id="grades" at={at}>
         <GradingEditor slug={slug}
           caWeight={scheme?.caWeight ?? 50} examWeight={scheme?.examWeight ?? 50}
           bands={scheme?.bands ?? [
@@ -582,12 +550,9 @@ export default async function Settings({ params, searchParams }: {
             { min: 0, grade: "9", remark: "Fail" }]} />
       </Section>
 
-      </>}
 
-      {tab === "school" && <>
       {/* ── 9 · branding ── */}
-      <Section title="Branding & identity"
-        hint="Logo, colours, motto and contact lines — on reports, invoices, emails and SMS">
+      <Section id="identity" at={at}>
         <form action={saveBranding.bind(null, slug)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Motto"><input name="motto" defaultValue={b.motto} className={inputCls} /></Field>
           <Field label="School colour (reports, letters & receipts)">
@@ -606,13 +571,9 @@ export default async function Settings({ params, searchParams }: {
         <div className="mt-4"><LogoUploader slug={slug} enabled={r2Enabled} currentUrl={logoUrl} /></div>
       </Section>
 
-      </>}
 
-      {tab === "school" && <>
       {/* ── 10 · signatures & stamp ── */}
-      <div id="signatures" />
-      <Section title="Signatures & school stamp"
-        hint="Collected once, printed on every outgoing paper — report cards, offer letters, receipts, certificates">
+      <Section id="signatures" at={at}>
         <form action={saveDocSignPeople.bind(null, slug)} className="grid gap-3 sm:grid-cols-2">
           <Field label="Head teacher (from Staff)">
             <select name="headStaffId" defaultValue={ds.headStaffId ?? ""} className={inputCls}>
@@ -662,19 +623,7 @@ export default async function Settings({ params, searchParams }: {
         </p>
       </Section>
 
-      </>}
 
-      {tab === "yearend" && <>
-      {/* ── 11 · year end ── */}
-      <Section danger title="Close the year"
-        hint="Move every class up, keep repeaters back, top-level leavers become past students, set next year's dates">
-        <p className="text-sm text-muted-foreground">
-          Close every term first. Then choose each class&apos;s destination, tick the students repeating,
-          enter next year&apos;s term dates, and the year goes to Archives with next year&apos;s Term 1 waiting to open.
-        </p>
-        <a href="/settings/promotion" className={btnCls + " mt-3 inline-block bg-danger"}>Close the year</a>
-      </Section>
-      </>}
     </div>
   );
 }

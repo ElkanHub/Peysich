@@ -12,35 +12,36 @@ type Shape = "table" | "tiles" | "file" | "form";
 
 const PAGES: [RegExp, string, Shape][] = [
   [/\/students\/import/, "the import sheet", "form"],
-  [/\/students\/[^/]+/, "the student file", "file"],
+  [/\/students\/[^/]+/, "the child's page", "file"],
   [/\/students/, "students", "table"],
-  [/\/guardians/, "guardians", "table"],
-  [/\/staff\/allocations/, "teaching allocations", "table"],
-  [/\/staff\/[^/]+/, "the staff file", "file"],
+  [/\/guardians/, "parents", "table"],
+  [/\/staff\/allocations/, "who teaches what", "table"],
+  [/\/staff\/[^/]+/, "the staff page", "file"],
   [/\/staff/, "staff", "table"],
   [/\/attendance\/register/, "the record book", "table"],
   [/\/attendance\/[^/]+/, "the register", "table"],
   [/\/attendance/, "attendance", "tiles"],
-  [/\/assessment/, "assessment", "table"],
+  [/\/assessment/, "scores", "table"],
   [/\/reports/, "report cards", "table"],
   [/\/timetable/, "the timetable", "table"],
   [/\/homework/, "homework", "table"],
+  [/\/results/, "results", "table"],
   [/\/fees\/(invoice|receipt)/, "the paper", "file"],
-  [/\/fees\/setup/, "the fee catalog", "form"],
-  [/\/fees/, "the fees desk", "tiles"],
+  [/\/fees\/setup/, "fee setup", "form"],
+  [/\/fees/, "fees", "tiles"],
   [/\/comms/, "announcements", "table"],
   [/\/calendar/, "the calendar", "table"],
-  [/\/admissions\/[^/]+/, "the applicant file", "file"],
+  [/\/admissions\/[^/]+/, "the application", "file"],
   [/\/admissions/, "admissions", "table"],
   [/\/analytics/, "analytics", "tiles"],
   [/\/library/, "the library", "table"],
   [/\/transport/, "transport", "table"],
   [/\/inventory/, "inventory", "table"],
-  [/\/hr/, "staff HR", "table"],
-  [/\/settings/, "settings", "form"],
-  [/\/billing/, "billing", "tiles"],
+  [/\/hr/, "leave", "table"],
+  [/\/settings/, "settings", "table"],
+  [/\/billing/, "your plan", "tiles"],
   [/\/account/, "your account", "form"],
-  [/\/children\/[^/]+/, "your child's file", "file"],
+  [/\/children\/[^/]+/, "your child's page", "file"],
   [/\/platform\/(schools|leads|requests|subscriptions|users|audit|plans)/, "the console", "table"],
   [/\/platform/, "the console", "tiles"],
 ];
@@ -48,7 +49,7 @@ const PAGES: [RegExp, string, Shape][] = [
 export function LoadingFrame({ shape: forced, label: forcedLabel }: { shape?: Shape; label?: string } = {}) {
   const pathname = usePathname() ?? "";
   const hit = PAGES.find(([re]) => re.test(pathname));
-  const label = forcedLabel ?? hit?.[1] ?? "your dashboard";
+  const label = forcedLabel ?? hit?.[1] ?? "your day";
   const shape: Shape = forced ?? hit?.[2] ?? "tiles";
 
   return (
@@ -58,7 +59,7 @@ export function LoadingFrame({ shape: forced, label: forcedLabel }: { shape?: Sh
           <Skeleton className="h-7 w-56" />
           <Skeleton className="mt-2 h-3.5 w-32" />
         </div>
-        <p className="flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        <p className="flex items-center gap-2 text-[13.5px] text-muted-foreground max-sm:sr-only">
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/50" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />

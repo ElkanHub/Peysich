@@ -15,7 +15,7 @@ async function gate(slug: string) {
   const { school } = await requireSchool(slug, ["admin"]);
   // read fresh: the cached school may be a moment behind the last change
   const [row] = await db.select().from(schools).where(eq(schools.id, school.id));
-  if (!row?.isTest) redirect(withFlash("/settings", "Only a test school can have a test date.", { error: true }));
+  if (!row?.isTest) redirect(withFlash("/settings?s=test-date", "Only a test school can have a test date.", { error: true }));
   return row;
 }
 
@@ -24,9 +24,9 @@ export async function setTestDate(slug: string, f: FormData) {
   const school = await gate(slug);
   const date = String(f.get("date") ?? "");
   const leaveOpen = String(f.get("leaveOpen") ?? "") || undefined;
-  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) redirect(withFlash("/settings", "Choose a date.", { error: true }));
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) redirect(withFlash("/settings?s=test-date", "Choose a date.", { error: true }));
   const all = await listTerms(school.id);
-  if (date && (!all.length || date < all[all.length - 1].startsAt)) redirect(withFlash("/settings", "That is before the school's first term.", { error: true }));
+  if (date && (!all.length || date < all[all.length - 1].startsAt)) redirect(withFlash("/settings?s=test-date", "That is before the school's first term.", { error: true }));
   await moveClock(school, date || null, all.some((t) => t.id === leaveOpen) ? leaveOpen : undefined);
   updateTag(`school:${slug}`);
   revalidatePath("/", "layout");
@@ -41,5 +41,5 @@ export async function saveTestContacts(slug: string, f: FormData) {
   await db.update(schools).set({ settings: { ...(school.settings as Record<string, unknown>), testContacts: list } }).where(eq(schools.id, school.id));
   updateTag(`school:${slug}`);
   revalidatePath("/settings");
-  redirect(withFlash("/settings", list.length ? `Test messages go only to ${list.join(", ")}.` : "No SMS or email leaves this test school."));
+  redirect(withFlash("/settings?s=test-date", list.length ? `Test messages go only to ${list.join(", ")}.` : "No SMS or email leaves this test school."));
 }

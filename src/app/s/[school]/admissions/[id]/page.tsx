@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/day";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq } from "drizzle-orm";
@@ -46,7 +47,7 @@ export default async function ApplicantFile({ params }: {
   return (
     <div className="max-w-4xl">
       <PageHeader title={a.name}
-        sub={`Applying for ${lvs.find((l) => l.id === a.levelId)?.name ?? "—"} · added ${a.createdAt.toISOString().slice(0, 10)}`} />
+        sub={`Applying for ${lvs.find((l) => l.id === a.levelId)?.name ?? "—"} · added ${fmtDate(a.createdAt)}`} />
       <p className="-mt-3 mb-4">
         <Link href="/admissions" className="text-[13.5px] font-medium text-primary">← Admissions desk</Link>
       </p>
@@ -69,7 +70,7 @@ export default async function ApplicantFile({ params }: {
       )}
       {a.status === "rejected" && (
         <p className="mb-4 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
-          <b>Rejected</b>{a.decisionReason ? ` — ${a.decisionReason}` : ""}{a.decidedAt ? ` · ${a.decidedAt.toISOString().slice(0, 10)}` : ""}.
+          <b>Rejected</b>{a.decisionReason ? ` — ${a.decisionReason}` : ""}{a.decidedAt ? ` · ${fmtDate(a.decidedAt)}` : ""}.
         </p>
       )}
 
@@ -187,7 +188,7 @@ export default async function ApplicantFile({ params }: {
                 <li key={n.id}>
                   <p className="font-medium">{n.body}</p>
                   <p className="text-[11.5px] text-faint" data-nums="">
-                    {n.createdAt.toISOString().slice(0, 10)} · {n.byName}
+                    {fmtDate(n.createdAt)} · {n.byName}
                   </p>
                 </li>
               ))}
@@ -226,9 +227,9 @@ export default async function ApplicantFile({ params }: {
 
           {a.status === "offer" && (
             <Card className="border-warning/50 bg-warning-soft">
-              <h2 className="font-semibold">Offer out{a.offerDeadline ? ` — expires ${a.offerDeadline}` : ""}</h2>
+              <h2 className="font-semibold">Offer out{a.offerDeadline ? ` — reply by ${fmtDate(a.offerDeadline)}` : ""}</h2>
               <p className="mt-1 text-[12.5px] text-muted-foreground" data-nums="">
-                Sent {a.offerAt?.toISOString().slice(0, 10)} · SMS to {phones.length} phone{phones.length === 1 ? "" : "s"}
+                Sent {a.offerAt ? fmtDate(a.offerAt) : ""} · SMS to {phones.length} phone{phones.length === 1 ? "" : "s"}
                 {emails.length > 0 && <> · email to {emails.length} address{emails.length === 1 ? "" : "es"}</>}
                 {" "}· printable letter below
               </p>
@@ -241,7 +242,7 @@ export default async function ApplicantFile({ params }: {
                 <summary className="cursor-pointer text-[13px] font-medium text-primary">Resend — edit the wording first if you like</summary>
                 <form action={resendOffer.bind(null, slug, a.id)} className="mt-2">
                   <textarea name="message" rows={3} defaultValue={a.offerMessage ?? defaultOffer}
-                    className={inputCls + " w-full"} />
+                    className={inputCls + " !w-full"} />
                   <SubmitButton className={btnGhostCls + " mt-2"} pendingText="Sending…">
                     Send to every guardian
                   </SubmitButton>
@@ -261,7 +262,7 @@ export default async function ApplicantFile({ params }: {
               </p>
               <form action={makeOffer.bind(null, slug, a.id)} className="mt-2 space-y-2.5">
                 <Field label="The message — edit it before it goes">
-                  <textarea name="message" rows={3} defaultValue={defaultOffer} className={inputCls + " w-full"} />
+                  <textarea name="message" rows={3} defaultValue={defaultOffer} className={inputCls + " !w-full"} />
                 </Field>
                 <div className="flex flex-wrap items-end gap-2">
                   <Field label="Accept by (optional)">

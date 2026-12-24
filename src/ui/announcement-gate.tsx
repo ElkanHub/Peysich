@@ -46,7 +46,7 @@ export function AnnouncementGate({ slug, items }: { slug: string; items: Item[] 
   });
 
   return (
-    <div data-gate="announcements" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+    <div data-gate="announcements" role="dialog" aria-modal="true" aria-label="Notices from the school" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
       <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl bg-card p-5 shadow-lg">
         <div className="mb-3 flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-soft text-primary">
@@ -55,32 +55,32 @@ export function AnnouncementGate({ slug, items }: { slug: string; items: Item[] 
           <div>
             <h2 className="font-semibold leading-tight">While you were away</h2>
             <p className="text-[13.5px] text-muted-foreground" data-nums="">
-              {items.length} announcement{items.length === 1 ? "" : "s"} for you
+              {items.length === 1 ? "One notice" : `${items.length} notices`} from the school
             </p>
           </div>
         </div>
         <div className="space-y-2.5">
           {items.map((i) => (
-            <div key={i.id} className="rounded-lg border-l-4 border-primary bg-muted/40 px-3.5 py-2.5">
+            <div key={i.id} className="rounded-lg bg-muted/60 px-3.5 py-3">
               <p className="font-medium">{i.title}
                 <span className="ml-2 text-[12.5px] font-normal text-muted-foreground">{i.audience} · {i.date}</span>
               </p>
-              <p className="mt-0.5 text-sm text-muted-foreground">{i.body}</p>
+              <p className="mt-0.5 text-[15px] text-muted-foreground">{i.body}</p>
             </div>
           ))}
         </div>
         {failed && (
           <p className="mt-3 rounded-md bg-danger/10 px-3 py-2 text-[13.5px] text-danger">
-            Couldn&apos;t save your acknowledgement — please check your connection and try again.
+            That was not saved. Check your connection and try again.
           </p>
         )}
-        <div className="mt-4 flex items-center justify-end gap-3">
+        <div className="sticky -bottom-5 -mx-5 -mb-5 mt-2 flex items-center justify-end gap-3 bg-card px-5 py-3">
           <button onClick={() => setOpen(false)} disabled={pending}
-            className="text-sm text-muted-foreground hover:text-foreground">Later</button>
+            className="min-h-10 px-3 text-[15px] font-medium text-muted-foreground hover:text-foreground">Later</button>
           <button onClick={ack} disabled={pending}
             className={btnCls + " inline-flex items-center gap-1.5 disabled:opacity-60"}>
             {pending && <Loader2 size={13} className="animate-spin" />}
-            {pending ? "Saving…" : "Acknowledge"}
+            {pending ? "Saving…" : "I have read it"}
           </button>
         </div>
       </div>

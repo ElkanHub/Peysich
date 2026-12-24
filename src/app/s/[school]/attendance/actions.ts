@@ -99,7 +99,7 @@ export async function remindClassTeacher(slug: string, classId: string, f?: Form
   const [cls] = await db.select().from(classes)
     .where(and(eq(classes.id, classId), eq(classes.schoolId, school.id)));
   const noTeacher = withFlash(back,
-    "This class has no class teacher yet — assign one on Teaching & allocations first.", { error: true });
+    "This class has no teacher yet. Choose one under Staff, Who teaches what.", { error: true });
   const responsibleId = cls?.formMasterId ?? cls?.classTeacherId;
   if (!responsibleId) redirect(noTeacher);
   const [t] = await db.select().from(staff).where(eq(staff.id, responsibleId!));

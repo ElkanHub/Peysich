@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { placeEntry, clearEntry, setEntryTeacher } from "./actions";
 import { SubmitButton } from "@/ui/feedback";
@@ -27,7 +28,13 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 const getOpen = () => openSlot;
 const getServerOpen = () => null;
 
-export function SlotEditor({ slug, classId, day, slotId, base, label, entry, subjects, nextEmpty }: {
+/** Opens a period's panel from the phone's list; the panel itself belongs to the
+ *  week's grid, which is on the page but out of sight there. */
+export function SlotOpener({ slot, label }: { slot: string; label: string }) {
+  return <button type="button" onClick={() => setOpenSlot(slot)} className="min-h-10 shrink-0 rounded-md border border-border px-3 text-[14px] font-medium hover:bg-muted">{label}</button>;
+}
+
+export function SlotEditor({ slug, classId, day, slotId, base, label, entry, subjects, nextEmpty, when }: {
   slug: string; classId: string; day: string; slotId: string; base: string;
   /** abbreviated subject label for the cell, or null when the period is free */
   label: string | null;
@@ -35,6 +42,8 @@ export function SlotEditor({ slug, classId, day, slotId, base, label, entry, sub
   subjects: SlotSubject[];
   /** "day:slotId" of the next free period after this one, if any */
   nextEmpty: string | null;
+  /** the day and time in words, for the phone's sheet */
+  when: string;
 }) {
   const key = `${day}:${slotId}`;
   const open = useSyncExternalStore(subscribe, getOpen, getServerOpen) === key;
@@ -62,11 +71,13 @@ export function SlotEditor({ slug, classId, day, slotId, base, label, entry, sub
     setError(null);
   }, [open]);
 
+  const phone = typeof window !== "undefined" && window.innerWidth < 768;
   const place = (subjectId: string) => start(async () => {
     const r = await placeEntry(slug, classId, day, slotId, subjectId);
     if ("error" in r) { setError(r.error); return; }
     router.refresh();
-    setOpenSlot(nextEmpty);
+    // a phone's list shows one day: do not carry the panel into another
+    setOpenSlot(phone && nextEmpty?.split(":")[0] !== day ? null : nextEmpty);
   });
 
   return (
@@ -78,15 +89,22 @@ export function SlotEditor({ slug, classId, day, slotId, base, label, entry, sub
           ? <span className="font-medium">{label}</span>
           : <span className="text-[12px] text-faint">Add</span>}
       </button>
-      {open && (
+      {open && createPortal(
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpenSlot(null)} />
-          <div
-            className="fixed z-50 flex w-64 flex-col rounded-lg border border-border bg-card p-1.5 text-left shadow-[var(--shadow-lg)]"
-            style={{
+          <div className="fixed inset-0 z-[60] max-md:bg-ink/50" onClick={() => setOpenSlot(null)} />
+          <div role="dialog" aria-label="Choose a subject"
+            className={phone ? "sheet-up fixed inset-x-0 bottom-0 z-[60] flex max-h-[80dvh] flex-col rounded-t-2xl bg-card px-3 pb-[calc(1rem+var(--sab))] pt-3 text-left shadow-[var(--shadow-lg)] [&_button]:min-h-11 [&_button]:text-[15.5px] [&_select]:min-h-11 [&_select]:text-[15px]"
+              : "fixed z-[60] flex w-64 flex-col rounded-lg border border-border bg-card p-1.5 text-left shadow-[var(--shadow-lg)]"}
+            style={phone ? undefined : {
               left: pos.x, top: pos.y, maxHeight: pos.maxH,
               transform: pos.up ? "translate(-50%, -100%)" : "translateX(-50%)",
             }}>
+            {phone && (
+              <div className="mb-1 flex items-center justify-between gap-3 px-2">
+                <p className="text-[17px] font-semibold">{entry ? "Change this lesson" : "Which subject?"}<span className="block text-[14px] font-normal text-muted-foreground">{when}</span></p>
+                <button type="button" onClick={() => setOpenSlot(null)} className="shrink-0 rounded-md bg-muted px-3 font-medium">Close</button>
+              </div>
+            )}
             {entry?.teacherName && (
               <p className="px-2 pb-1 pt-0.5 text-[11.5px] text-muted-foreground">
                 Taught by <b className="text-foreground">{entry.teacherName}</b>
@@ -139,8 +157,7 @@ export function SlotEditor({ slug, classId, day, slotId, base, label, entry, sub
               </form>
             )}
           </div>
-        </>
-      )}
+        </>, document.body)}
     </>
   );
 }

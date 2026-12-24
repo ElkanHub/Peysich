@@ -1,4 +1,5 @@
 "use server";
+import { withFlash } from "@/lib/flash";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -81,7 +82,7 @@ export async function addGuardianToStudent(slug: string, studentId: string, f: F
     .where(and(eq(students.id, studentId), eq(students.schoolId, school.id)));
   if (!s) return;
   const name = str(f, "name"), phone = str(f, "phone");
-  if (!name || !phone) return;
+  if (!name || !phone) redirect(withFlash(`/students/${studentId}`, "A parent needs a name and a phone number.", { error: true }));
   let [g] = await db.select().from(guardians)
     .where(and(eq(guardians.schoolId, school.id), eq(guardians.phone, phone)));
   if (!g) {

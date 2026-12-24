@@ -36,9 +36,8 @@ export default async function IntakeSetup({ params }: { params: Promise<{ school
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Intake settings" sub="Seats, documents and the application season — once a year" />
+      <PageHeader title="Seats and documents" sub="How many children you can take, and what to collect from each." />
       <p className="-mt-3 mb-4">
-        <Link href="/admissions" className="text-[13.5px] font-medium text-primary">← Admissions desk</Link>
       </p>
 
       <form action={saveIntakeSettings.bind(null, slug)}>
@@ -97,11 +96,11 @@ export default async function IntakeSetup({ params }: { params: Promise<{ school
             <Field label="Test is out of">
               <input name="testMax" type="number" min={1} defaultValue={cfg.testMax} className={inputCls} />
             </Field>
-            <Field label="Cut-off (advisory)">
+            <Field label="Pass mark (a guide only)">
               <input name="testCutoff" type="number" min={0} defaultValue={cfg.testCutoff} className={inputCls} />
             </Field>
           </div>
-          <SubmitButton className={btnCls + " mt-4"} pendingText="Saving…">Save intake settings</SubmitButton>
+          <SubmitButton className={btnCls + " mt-4"} pendingText="Saving…">Save</SubmitButton>
         </Card>
       </form>
 
@@ -124,7 +123,7 @@ export default async function IntakeSetup({ params }: { params: Promise<{ school
         </ul>
         <form action={addIntakeDoc.bind(null, slug)} className="mt-3 flex flex-wrap gap-2">
           <input name="label" placeholder="Document name" required className={inputCls + " flex-1"} />
-          <input name="note" placeholder="Applies to (e.g. all levels)" className={inputCls + " w-44"} />
+          <input name="note" placeholder="Applies to (e.g. all levels)" className={inputCls + " !w-44"} />
           <SubmitButton className={btnGhostCls} pendingText="…">+ Add</SubmitButton>
         </form>
       </Card>

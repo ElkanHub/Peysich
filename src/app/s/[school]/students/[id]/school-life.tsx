@@ -40,7 +40,7 @@ export async function SchoolLife({ schoolId, studentId, today }: { schoolId: str
             <ChevronDown size={17} className="shrink-0 text-faint transition-transform group-open:rotate-180" />
           </summary>
           <Card className="mt-1 divide-y divide-border p-0">
-            {terms.filter((t) => t.yearId === y.yearId && t.state !== "upcoming").sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((t) => {
+            {terms.filter((t) => t.yearId === y.yearId && t.openedAt).sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((t) => {
               const a = attOf.get(t.id), c = cardOf.get(t.id), rate = a?.n ? Math.round((a.a / a.n) * 100) : null;
               return (
                 <div key={t.id} className="grid grid-cols-[3.6rem_1fr_1fr_auto] items-center gap-x-3 px-4 py-2.5 sm:grid-cols-[5rem_8rem_8rem_1fr]">

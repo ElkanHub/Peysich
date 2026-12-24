@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/day";
 import { payableBill } from "@/modules/fees/engine";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -82,7 +83,7 @@ export default async function InvoicePage({ params }: {
             )
           ) : (
             <p className="mt-2 text-sm text-muted-foreground">
-              Your access doesn&apos;t include recording payments — ask a full admin under Settings → Team &amp; access.
+              Your login cannot record payments. Ask the head to change it.
             </p>
           )}
           {canRecord && owing > 0 && !moved && (
@@ -117,7 +118,7 @@ export default async function InvoicePage({ params }: {
         </p>
         <div className="mt-2 flex flex-wrap justify-between gap-2 text-[12.5px]" data-nums="">
           <span><b>Invoice No:</b> {d.invoice.invoiceNo ?? "—"}</span>
-          <span><b>Issued:</b> {d.invoice.createdAt.toISOString().slice(0, 10)}</span>
+          <span><b>Issued:</b> {fmtDate(d.invoice.createdAt, { year: true })}</span>
           <span><b>Due:</b> {d.invoice.dueDate ?? "—"}</span>
         </div>
         <div className="mt-1 flex flex-wrap justify-between gap-2 text-[12.5px]">
@@ -169,7 +170,7 @@ export default async function InvoicePage({ params }: {
           </p>
         </div>
         <p className="mt-4 border-t border-neutral-200 pt-2 text-center text-[10px] text-neutral-400">
-          Generated for {d.school.name} · SchoolSpec · Issued {d.invoice.createdAt.toISOString().slice(0, 10)}
+          Generated for {d.school.name} · SchoolSpec · Issued {fmtDate(d.invoice.createdAt, { year: true })}
         </p>
       </div>
 
@@ -182,7 +183,7 @@ export default async function InvoicePage({ params }: {
               <li key={p.id} className="flex items-center justify-between gap-2 py-1">
                 <span className={p.voidedAt ? "line-through opacity-60" : ""}>
                   <b>{p.receiptNo ?? "—"}</b>
-                  <span className="ml-2 text-muted-foreground">{p.createdAt.toISOString().slice(0, 10)} · {ghs(p.amountPesewas)} · {p.method}</span>
+                  <span className="ml-2 text-muted-foreground">{fmtDate(p.createdAt)} · {ghs(p.amountPesewas)} · {p.method}</span>
                 </span>
                 <Link href={`/fees/receipt/${p.id}`} className="inline-flex h-11 items-center px-1 text-[14px] font-medium text-primary">
                   {p.voidedAt ? "View (void)" : "View receipt"}

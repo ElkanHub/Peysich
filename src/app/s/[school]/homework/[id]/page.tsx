@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/day";
 import { schoolToday } from "@/core/clock";
 import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -8,7 +9,7 @@ import { getStudentSelf } from "@/core/portal";
 import { markSubmission } from "../../portal-actions";
 import { recordSubmissionReceipt } from "../actions";
 import { getHomeworkConfig } from "@/modules/homework/config";
-import { Card, DataTable, PageHeader, Tr, Td } from "@/ui/kit";
+import { Card, PageHeader, SectionHead, RowList, btnGhostCls, inputCls, btnCls } from "@/ui/kit";
 import { SubmitHomework } from "./submit";
 import { r2Enabled, presignDownload } from "@/lib/r2";
 import { SubmitButton } from "@/ui/feedback";
@@ -37,7 +38,7 @@ export default async function HomeworkDetail({ params }: {
       .where(and(eq(submissions.assignmentId, id), eq(submissions.studentId, me.id)));
     return (
       <div className="max-w-lg">
-        <PageHeader title={a.title} sub={`${a.subject} · due ${a.dueDate}`} />
+        <PageHeader title={a.title} sub={`${a.subject} · due ${fmtDate(a.dueDate, { weekday: true })}`} />
         {a.instructions && <Card className="mb-4 text-sm">{a.instructions}</Card>}
         {cfg.recordMarks && mine?.mark != null && (
           <Card className="mb-4">
@@ -63,7 +64,7 @@ export default async function HomeworkDetail({ params }: {
     const today = schoolToday(school);
     return (
       <div className="max-w-lg">
-        <PageHeader title={a.title} sub={`${a.className} · ${a.subject} · due ${a.dueDate}`} />
+        <PageHeader title={a.title} sub={`${a.className} · ${a.subject} · due ${fmtDate(a.dueDate, { weekday: true })}`} />
         {a.instructions && <Card className="mb-4 text-sm">{a.instructions}</Card>}
         <Card>
           <h2 className="font-semibold">Your child{kids.length > 1 ? "ren" : ""}</h2>
@@ -74,7 +75,7 @@ export default async function HomeworkDetail({ params }: {
                 <li key={k.id} className="flex items-center justify-between py-1.5">
                   <span>{k.firstName} {k.lastName}</span>
                   {!cfg.recordSubmissions ? (
-                    <span className="text-[13px] text-muted-foreground">hand-ins not tracked in-app</span>
+                    <span className="text-[13px] text-muted-foreground"></span>
                   ) : s ? (
                     <span className="text-[13.5px] font-medium text-success">
                       Handed in ✓{cfg.recordMarks && s.mark != null ? ` · mark ${s.mark}` : ""}
@@ -115,11 +116,10 @@ export default async function HomeworkDetail({ params }: {
   if (!cfg.recordSubmissions) {
     return (
       <div className="max-w-lg">
-        <PageHeader title={a.title} sub={`${a.className} · ${a.subject} · due ${a.dueDate}`} />
+        <PageHeader title={a.title} sub={`${a.className} · ${a.subject} · due ${fmtDate(a.dueDate, { weekday: true })}`} />
         {a.instructions && <Card className="mb-4 text-sm">{a.instructions}</Card>}
         <p className="text-sm text-muted-foreground">
-          This school keeps homework as reference only — hand-ins aren&apos;t tracked in the app.
-          An admin can turn tracking on from the Homework page.
+          This school does not keep who handed in. The head can switch it on from the Homework page.
         </p>
       </div>
     );
@@ -128,48 +128,37 @@ export default async function HomeworkDetail({ params }: {
   return (
     <div className="max-w-3xl">
       <PageHeader title={a.title}
-        sub={`${a.className} · ${a.subject} · due ${a.dueDate} · ${subs.length}/${roster.length} handed in`} />
+        sub={`${a.className} · ${a.subject} · due ${fmtDate(a.dueDate, { weekday: true })}. ${subs.length} of ${roster.length} handed in.`} />
       {a.instructions && <Card className="mb-4 text-sm">{a.instructions}</Card>}
-      <DataTable head={cfg.recordMarks ? ["Student", "Status", "Work", "Mark & comment"] : ["Student", "Status", "Work", ""]}>
-        {roster.map((r) => {
-          const s = byStudent.get(r.id);
-          return (
-            <Tr key={r.id}>
-              <Td className="font-medium">{r.lastName}, {r.firstName}</Td>
-              <Td>{s
-                ? <span className="font-medium text-success">Handed in {s.submittedAt.toISOString().slice(0, 10)}</span>
-                : <span className="text-muted-foreground">Not yet</span>}</Td>
-              <Td className="max-w-40 truncate text-xs">
-                {s?.note}
-                {fileLinks.has(r.id) && (
-                  <a href={fileLinks.get(r.id)} className="ml-1 text-primary" target="_blank">Open work ↓</a>
-                )}
-              </Td>
-              <Td>
-                {cfg.recordMarks && s && (
-                  <form action={markSubmission.bind(null, slug, id, r.id)} className="flex flex-wrap items-center gap-1">
-                    <input name="mark" type="number" min={0} max={100} defaultValue={s.mark ?? ""} placeholder="Mark"
-                      aria-label="Mark out of 100" className="w-16 rounded-md border border-border px-2 py-1 text-xs" />
-                    <input name="feedback" defaultValue={s.feedback ?? ""} placeholder="Comment"
-                      aria-label="Comment" className="w-32 rounded-md border border-border px-2 py-1 text-xs" />
-                    <SubmitButton pendingText="Saving…"
-                      className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground">
-                      Save mark
-                    </SubmitButton>
-                    {s.mark != null && <span className="text-xs font-medium text-success">Marked ✓ · {s.mark}</span>}
-                  </form>
-                )}
-                {!s && (
-                  <form action={recordSubmissionReceipt.bind(null, slug, id, r.id)}>
-                    <SubmitButton className="rounded-md border border-border px-2.5 py-1 text-[12px] font-medium hover:bg-muted"
-                      pendingText="Saving…">Handed in</SubmitButton>
-                  </form>
-                )}
-              </Td>
-            </Tr>
-          );
-        })}
-      </DataTable>
+      {([["Not yet", roster.filter((r) => !byStudent.has(r.id))], ["Handed in", roster.filter((r) => byStudent.has(r.id))]] as const).map(([title, kids]) => kids.length > 0 && (
+        <section key={title} className="mb-5">
+          <SectionHead title={title} sub={`${kids.length}`} className="mt-0" />
+          <RowList>
+            {kids.map((r) => {
+              const s = byStudent.get(r.id);
+              return (
+                <div key={r.id} className="px-4 py-2.5">
+                  <div className="flex min-h-10 items-center justify-between gap-3">
+                    <span className="min-w-0"><span className="block truncate text-[15.5px] font-medium">{r.lastName}, {r.firstName}</span>
+                      {s && <span className="block text-[13.5px] text-muted-foreground">{fmtDate(s.submittedAt, { weekday: true })}{cfg.recordMarks && s.mark != null ? ` · marked ${s.mark}` : ""}</span>}</span>
+                    {!s ? (
+                      <form action={recordSubmissionReceipt.bind(null, slug, id, r.id)}><SubmitButton className={btnGhostCls} pendingText="Saving…">Handed in</SubmitButton></form>
+                    ) : fileLinks.has(r.id) ? <a href={fileLinks.get(r.id)} target="_blank" rel="noreferrer" className={btnGhostCls}>See the work</a> : null}
+                  </div>
+                  {s?.note && <p className="mt-1 text-[14.5px] text-muted-foreground">{s.note}</p>}
+                  {cfg.recordMarks && s && (
+                    <form action={markSubmission.bind(null, slug, id, r.id)} className="mt-2 flex items-center gap-2">
+                      <input name="mark" type="number" min={0} max={100} defaultValue={s.mark ?? ""} placeholder="Mark" aria-label={`Mark for ${r.firstName}, out of 100`} className={inputCls + " !w-20"} />
+                      <input name="feedback" defaultValue={s.feedback ?? ""} placeholder="Comment" aria-label={`Comment for ${r.firstName}`} className={inputCls + " min-w-0 flex-1"} />
+                      <SubmitButton className={btnCls} pendingText="…">Save</SubmitButton>
+                    </form>
+                  )}
+                </div>
+              );
+            })}
+          </RowList>
+        </section>
+      ))}
     </div>
   );
 }

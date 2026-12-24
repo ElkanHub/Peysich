@@ -16,7 +16,7 @@ export default async function Archives({ params }: { params: Promise<{ school: s
   const all = await listTerms(school.id);
   const years = [...new Map(all.map((t) => [t.yearId, t.year])).values()].sort((a, b) => b.startsAt.localeCompare(a.startsAt))
     .map((y) => ({ ...y, of: all.filter((t) => t.yearId === y.id).length,
-      terms: all.filter((t) => t.yearId === y.id && t.state === "closed").sort((a, b) => a.startsAt.localeCompare(b.startsAt)) }))
+      terms: all.filter((t) => t.yearId === y.id && t.state === "closed" && t.openedAt).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) }))
     .filter((y) => y.terms.length);
 
   return (

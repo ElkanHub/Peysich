@@ -1,3 +1,4 @@
+import { Fold, PersonHeader } from "@/ui/person";
 import { balancesFor } from "@/modules/fees/engine";
 import Link from "next/link";
 import { and, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
@@ -7,18 +8,17 @@ import { db } from "@/db";
 import { guardians, students, studentGuardians, classes } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
-import { Card, Field, PageHeader, Badge, Empty, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Card, Field, Badge, Empty, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { IssueLoginButton, ResetPasswordButton } from "@/ui/issue-login";
 import { updateGuardian, linkChild, unlinkChild, setPrimaryGuardian } from "../actions";
-import { cn } from "@/lib/utils";
 import { SubmitButton } from "@/ui/feedback";
 import { ChannelsCard } from "@/messaging/channels-card";
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const PREF = {
-  phone: { label: "Phone call", Icon: Phone, hint: "Does not use the portal — call them." },
-  sms: { label: "SMS", Icon: MessageSquare, hint: "Does not use the portal — text or call." },
-  portal: { label: "Portal", Icon: MonitorSmartphone, hint: "Reads the parent portal." },
+  phone: { label: "Phone call", Icon: Phone, hint: "Prefers a call" },
+  sms: { label: "SMS", Icon: MessageSquare, hint: "Prefers SMS" },
+  portal: { label: "Portal", Icon: MonitorSmartphone, hint: "Uses the app" },
 } as const;
 
 /** GUARDIAN PROFILE — one family contact, all their children, the other
@@ -77,94 +77,24 @@ export default async function GuardianProfile({ params, searchParams }: {
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title={g.name}
-        sub={`${g.relation}${g.occupation ? ` · ${g.occupation}` : ""} · ${kids.length} ${kids.length === 1 ? "child" : "children"} on file`} />
-
-      {/* the front-desk fact: how do we actually reach this person? */}
-      <div className={cn("mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3",
-        g.contactPref === "portal" ? "border-border bg-muted/40" : "border-warning/40 bg-warning-soft")}>
-        <p className="flex items-center gap-2 text-sm">
-          <pref.Icon size={16} className={g.contactPref === "portal" ? "text-muted-foreground" : "text-warning"} />
-          <span><b>{pref.label}</b> — {pref.hint}</span>
-        </p>
-        <a href={`tel:${g.phone.replace(/\s/g, "")}`}
-          className={btnCls + " inline-flex items-center gap-1.5"}>
-          <Phone size={14} /> Call {g.phone}
-        </a>
-      </div>
+      <PersonHeader name={g.name} sub={<><span className="capitalize">{g.relation}</span>{g.occupation ? ` · ${g.occupation}` : ""}</>}
+        note={g.note ? <p className="mt-0.5 text-[14px] text-warning">{g.note}</p> : undefined}
+        actions={<>
+          <a href={`tel:${g.phone.replace(/\s/g, "")}`} className={btnCls} data-nums=""><Phone size={16} /> Call {g.phone}</a>
+          <span className="inline-flex items-center gap-1.5 px-1 text-[14.5px] text-muted-foreground"><pref.Icon size={15} /> {pref.hint}</span>
+        </>} />
 
       {activeKids === 0 && kids.length > 0 && (
         <p className="mb-5 rounded-md bg-muted/60 px-3 py-2 text-[14px] text-muted-foreground">
-          No active children currently enrolled — this guardian is kept for history and re-activates
-          automatically if a child is re-admitted.
+          None of their children is in the school now. The record is kept.
         </p>
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <h2 className="font-semibold">Contact & preferences</h2>
-          <form action={updateGuardian.bind(null, slug, id)} className="mt-3 grid grid-cols-2 gap-3">
-            <Field label="Full name"><input name="name" defaultValue={g.name} required className={inputCls} /></Field>
-            <Field label="Phone"><input name="phone" defaultValue={g.phone} required className={inputCls} /></Field>
-            <Field label="Email"><input name="email" type="email" defaultValue={g.email ?? ""} className={inputCls} /></Field>
-            <Field label="Relation">
-              <select name="relation" defaultValue={g.relation} className={inputCls}>
-                {["parent", "mother", "father", "grandparent", "aunt", "uncle", "sibling", "other"]
-                  .map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
-            </Field>
-            <Field label="Occupation"><input name="occupation" defaultValue={g.occupation ?? ""} className={inputCls} /></Field>
-            <Field label="How to reach them">
-              <select name="contactPref" defaultValue={g.contactPref} className={inputCls}>
-                <option value="phone">Phone call — not a portal user</option>
-                <option value="sms">SMS — not a portal user</option>
-                <option value="portal">Uses the parent portal</option>
-              </select>
-            </Field>
-            <div className="col-span-2">
-              <Field label="Office note">
-                <input name="note" defaultValue={g.note ?? ""}
-                  placeholder='e.g. "Call after 4pm — works night shift"' className={inputCls} />
-              </Field>
-            </div>
-            <SubmitButton className={btnGhostCls + " col-span-2"} pendingText="Saving…">Save contact details</SubmitButton>
-          </form>
-        </Card>
-
-        <div className="space-y-4">
-          <Card>
-            <h2 className="font-semibold">Portal access</h2>
-            <div className="mt-2.5 flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Parent login</span>
-              {g.userId
-                ? <span className="inline-flex items-center gap-2">
-                    <span className="text-xs text-success">active</span>
-                    <ResetPasswordButton slug={slug} kind="guardian" id={g.id} />
-                  </span>
-                : <IssueLoginButton slug={slug} kind="guardian" id={g.id} />}
-            </div>
-            {g.contactPref !== "portal" && g.userId && (
-              <p className="mt-2 text-[13px] text-muted-foreground">
-                Has a login but is marked as not using the portal — keep phoning for anything urgent.
-              </p>
-            )}
-          </Card>
-          <Card>
-            <h2 className="font-semibold">Family account</h2>
-            <dl className="mt-2.5 space-y-1.5 text-sm">
-              <div className="flex justify-between"><dt className="text-muted-foreground">Children (active)</dt>
-                <dd data-nums="">{activeKids} of {kids.length}</dd></div>
-              <div className="flex justify-between"><dt className="text-muted-foreground">Outstanding fees (all children)</dt>
-                <dd data-nums="" className={totalBal > 0 ? "font-medium text-danger" : "text-success"}>
-                  {totalBal > 0 ? ghs(totalBal) : "Cleared"}</dd></div>
-            </dl>
-          </Card>
-          <ChannelsCard slug={slug} ownerKind="guardian" ownerId={g.id} back={`/guardians/${g.id}`} />
-        </div>
-
         <Card className="md:col-span-2">
-          <h2 className="font-semibold">Children in this school</h2>
-          {kids.length === 0 && <div className="mt-3"><Empty title="No children linked yet" hint="Search below to link a student." /></div>}
+          <div className="flex items-baseline justify-between gap-3"><h2 className="text-[16px] font-semibold">Children</h2>
+            {kids.length > 0 && <span className={`text-[15px] font-semibold ${totalBal > 0 ? "text-danger" : "text-success"}`} data-nums="">{totalBal > 0 ? `Owes ${ghs(totalBal)}` : "Fees are cleared"}</span>}</div>
+          {kids.length === 0 && <div className="mt-3"><Empty title="No children linked yet" hint="Search below to link a child." /></div>}
           <ul className="mt-2 divide-y divide-border">
             {kids.map((k) => (
               <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
@@ -183,24 +113,25 @@ export default async function GuardianProfile({ params, searchParams }: {
                   </span>
                 </Link>
                 <span className="flex flex-wrap items-center gap-2">
-                  <Badge tone={k.status === "active" ? "success" : "default"}>{k.status}</Badge>
+                  {k.status !== "active" && <Badge>{k.status === "alumni" ? "finished" : "left"}</Badge>}
                   {(balByKid.get(k.id) ?? 0) > 0 &&
                     <span className="text-[13px] font-medium text-danger" data-nums="">{ghs(balByKid.get(k.id)!)} owing</span>}
                   {k.isPrimary
-                    ? <Badge tone="brand">primary contact</Badge>
+                    ? null
                     : <form action={setPrimaryGuardian.bind(null, slug, id, k.id)}>
-                        <SubmitButton className="rounded border border-border px-2 py-1 text-[12.5px] hover:bg-muted">Make primary</SubmitButton>
+                        <SubmitButton className="rounded border border-border min-h-10 px-3 text-[14px] hover:bg-muted">Make main contact</SubmitButton>
                       </form>}
                   <form action={unlinkChild.bind(null, slug, id, k.id)}>
-                    <SubmitButton className="rounded border border-border px-2 py-1 text-[12.5px] text-danger hover:bg-muted">Unlink</SubmitButton>
+                    <SubmitButton className="rounded border border-border min-h-10 px-3 text-[14px] text-danger hover:bg-muted">Unlink</SubmitButton>
                   </form>
                 </span>
               </li>
             ))}
           </ul>
+          <div className="mt-1 border-t border-border"><Fold title="Link another child" open={!!find}>
           {/* link another child — also the fix for accidental duplicate parents */}
-          <form className="mt-3 flex items-end gap-2 border-t border-border pt-3">
-            <Field label="Link a child (search name or admission no)">
+          <form className="flex items-end gap-2">
+            <Field label="Child's name or admission number">
               <input name="find" defaultValue={find ?? ""} placeholder="Ama / ADM0012…" className={inputCls} />
             </Field>
             <SubmitButton className={btnGhostCls}>Search</SubmitButton>
@@ -212,7 +143,7 @@ export default async function GuardianProfile({ params, searchParams }: {
                   <span>{c.lastName}, {c.firstName}
                     <span className="ml-2 text-[13px] text-muted-foreground">{c.admissionNo} · {c.className ?? "no class"}</span></span>
                   <form action={linkChild.bind(null, slug, id, c.id)}>
-                    <SubmitButton className="rounded border border-border px-2 py-1 text-[12.5px] font-medium text-primary hover:bg-muted">Link</SubmitButton>
+                    <SubmitButton className="rounded border border-border min-h-10 px-3 text-[14px] font-medium text-primary hover:bg-muted">Link</SubmitButton>
                   </form>
                 </li>
               ))}
@@ -220,14 +151,32 @@ export default async function GuardianProfile({ params, searchParams }: {
                 <li className="text-muted-foreground">No matching active students.</li>}
             </ul>
           )}
+          </Fold></div>
         </Card>
 
-        <Card className="md:col-span-2">
-          <h2 className="font-semibold">Co-guardians</h2>
-          <p className="mt-0.5 text-[14px] text-muted-foreground">Other guardians linked to the same children.</p>
-          {coGuardians.length === 0
-            ? <p className="mt-2 text-sm text-muted-foreground">None — sole guardian on file.</p>
-            : (
+        <div className="contents">
+          <Card>
+            <h2 className="font-semibold">Login</h2>
+            <div className="mt-2.5 flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">{g.userId ? "They can sign in" : "Not made yet"}</span>
+              {g.userId
+                ? <span className="inline-flex items-center gap-2">
+                                        <ResetPasswordButton slug={slug} kind="guardian" id={g.id} />
+                  </span>
+                : <IssueLoginButton slug={slug} kind="guardian" id={g.id} />}
+            </div>
+            {g.contactPref !== "portal" && g.userId && (
+              <p className="mt-2 text-[13px] text-muted-foreground">
+                They have a login but prefer not to use the app. Keep calling for anything urgent.
+              </p>
+            )}
+          </Card>
+          <ChannelsCard slug={slug} ownerKind="guardian" ownerId={g.id} back={`/guardians/${g.id}`} />
+        </div>
+
+        {coGuardians.length > 0 && <Card className="md:col-span-2">
+          <h2 className="font-semibold">Other parents of these children</h2>
+          {(
               <ul className="mt-2 divide-y divide-border">
                 {coGuardians.map((c) => {
                   const p = PREF[(c.contactPref as keyof typeof PREF) ?? "phone"] ?? PREF.phone;
@@ -244,7 +193,36 @@ export default async function GuardianProfile({ params, searchParams }: {
                 })}
               </ul>
             )}
-        </Card>
+        </Card>}
+        <Card className="py-1 md:col-span-2"><Fold title="Change name, phone or how to reach them">
+          <form action={updateGuardian.bind(null, slug, id)} className="mt-3 grid grid-cols-2 gap-3">
+            <Field label="Full name"><input name="name" defaultValue={g.name} required className={inputCls} /></Field>
+            <Field label="Phone"><input name="phone" defaultValue={g.phone} required className={inputCls} /></Field>
+            <Field label="Email"><input name="email" type="email" defaultValue={g.email ?? ""} className={inputCls} /></Field>
+            <Field label="Relation">
+              <select name="relation" defaultValue={g.relation} className={inputCls}>
+                {["parent", "mother", "father", "grandparent", "aunt", "uncle", "sibling", "other"]
+                  .map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </Field>
+            <Field label="Occupation"><input name="occupation" defaultValue={g.occupation ?? ""} className={inputCls} /></Field>
+            <Field label="How to reach them">
+              <select name="contactPref" defaultValue={g.contactPref} className={inputCls}>
+                <option value="phone">Call them</option>
+                <option value="sms">Send SMS</option>
+                <option value="portal">They use the app</option>
+              </select>
+            </Field>
+            <div className="col-span-2">
+              <Field label="Office note">
+                <input name="note" defaultValue={g.note ?? ""}
+                  placeholder='e.g. "Call after 4pm — works night shift"' className={inputCls} />
+              </Field>
+            </div>
+            <SubmitButton className={btnGhostCls + " col-span-2"} pendingText="Saving…">Save contact details</SubmitButton>
+          </form>
+        </Fold></Card>
+
       </div>
     </div>
   );

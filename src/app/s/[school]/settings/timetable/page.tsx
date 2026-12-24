@@ -1,9 +1,11 @@
+import { ChevronDown } from "lucide-react";
+import { SectionPick } from "../section-pick";
 import Link from "next/link";
 import { requireModule } from "@/core/school-context";
 import {
   getStructure, SECTIONS, SECTION_LABELS, type Section,
 } from "@/core/academics";
-import { PageHeader, Card, Badge, Field, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { PageHeader, Card, Badge, Tabs, Field, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import {
   setSectionMode, addSlot, saveSlot, deleteSlot, saveSectionSubjects, saveClassDeviation,
@@ -13,6 +15,7 @@ const ERR: Record<string, string> = {
   times: "The end time must come after the start time.",
 };
 const KINDS = ["teaching", "assembly", "break", "lunch"] as const;
+const KIND_WORDS = { teaching: "Lesson", assembly: "Assembly", break: "Break", lunch: "Lunch" };
 const t2v = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /** ONE home for how each section's school day works: teaching mode, the day
@@ -20,7 +23,7 @@ const t2v = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${Str
  *  the section inherits (with per-class deviations as the exception). */
 export default async function DayPlanSettings({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ s?: string; cls?: string; err?: string }>;
+  searchParams: Promise<{ s?: string; v?: string; cls?: string; err?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
@@ -28,6 +31,7 @@ export default async function DayPlanSettings({ params, searchParams }: {
   const S = await getStructure(school.id);
 
   const section = (SECTIONS.includes(sp.s as Section) ? sp.s : "primary") as Section;
+  const view = sp.cls || sp.v === "subjects" ? "subjects" : sp.v === "how" ? "how" : "day";
   const mode = S.modeBySection.get(section) ?? "subject_teaching";
   const slots = S.slotsBySection(section);
   const secSubjectIds = new Set(S.subsBySection.get(section) ?? []);
@@ -38,97 +42,88 @@ export default async function DayPlanSettings({ params, searchParams }: {
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Day plan & subjects"
-        sub="Configured once per section — every timetable, score sheet and allocation reads from here." />
+      <PageHeader title="The school day" sub="Periods, breaks and subjects. The timetable and score sheets follow it." back={{ href: "/settings", label: "School settings" }} />
 
       {sp.err && ERR[sp.err] && (
         <p className="mb-4 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{ERR[sp.err]}</p>
       )}
 
-      <div className="mb-5 flex gap-2">
-        {SECTIONS.map((s) => (
-          <Link key={s} href={`?s=${s}`}
-            className={`rounded-md border px-3.5 py-1.5 text-sm font-medium ${s === section
-              ? "border-primary/40 bg-brand-container text-on-brand-container"
-              : "border-border hover:bg-muted"}`}>
-            {SECTION_LABELS[s]}
-          </Link>
-        ))}
-      </div>
+      <SectionPick section={section} href={(s) => `?s=${s}&v=${view}`} />
+      <Tabs active={view} tabs={[
+        { key: "day", label: "The day", href: `?s=${section}&v=day` }, { key: "subjects", label: "Subjects", href: `?s=${section}&v=subjects` },
+        { key: "how", label: "Teaching", href: `?s=${section}&v=how` },
+      ]} />
 
       {/* ── teaching mode ── */}
-      <Card className="mb-5">
+      {view === "how" && <Card>
         <h2 className="font-semibold">How {SECTION_LABELS[section]} is taught</h2>
         <form action={setSectionMode.bind(null, slug)} className="mt-3 space-y-2.5">
           <input type="hidden" name="section" value={section} />
-          <label className="flex items-start gap-2.5 text-sm">
+          <label className="flex items-start gap-2.5 text-[15.5px]">
             <input type="radio" name="mode" value="class_teacher" defaultChecked={mode === "class_teacher"} className="mt-0.5" />
-            <span><b>Class teacher</b> — one teacher owns the whole class&apos;s week. No subject
-              teachers walk in; the class teacher is automatically the teacher for every lesson.</span>
+            <span><b>One teacher per class.</b> The class teacher takes every lesson.</span>
           </label>
-          <label className="flex items-start gap-2.5 text-sm">
+          <label className="flex items-start gap-2.5 text-[15.5px]">
             <input type="radio" name="mode" value="subject_teaching" defaultChecked={mode === "subject_teaching"} className="mt-0.5" />
-            <span><b>Subject teaching</b> — subject teachers rotate between classes. Who teaches
-              what comes from <Link href="/staff/allocations" className="text-primary">Teaching &amp; allocations</Link>.</span>
+            <span><b>Subject teachers.</b> Different teachers come in for different subjects. Choose them under <Link href="/staff/allocations" className="font-medium text-primary">Who teaches what</Link>.</span>
           </label>
-          <SubmitButton className={btnCls} pendingText="Saving…">Save mode</SubmitButton>
+          <SubmitButton className={btnCls} pendingText="Saving…">Save</SubmitButton>
         </form>
-      </Card>
+      </Card>}
 
-      {/* ── day skeleton ── */}
-      <Card className="mb-5">
-        <h2 className="font-semibold">The {SECTION_LABELS[section]} school day</h2>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Assembly, periods, breaks and lunch — the columns of every {SECTION_LABELS[section]} timetable.
-          Removing a period also clears any lessons placed in it.
-        </p>
-        <div className="mt-3 space-y-2">
+      {/* ── day skeleton: one line a period, opened to change it ── */}
+      {view === "day" && <Card>
+        <h2 className="text-[17px] font-semibold">The {SECTION_LABELS[section]} day</h2>
+        <p className="mt-0.5 text-[14.5px] text-muted-foreground">Tap a line to change it.</p>
+        <ul className="mt-2 divide-y divide-border">
           {slots.map((sl) => (
-            <form key={sl.id} action={saveSlot.bind(null, slug, sl.id)}
-              className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
-              <input type="hidden" name="section" value={section} />
-              <input name="name" defaultValue={sl.name} className={inputCls + " w-36"} />
-              <select name="kind" defaultValue={sl.kind} className={inputCls + " w-28"}>
-                {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-              </select>
-              <input name="start" type="time" defaultValue={t2v(sl.startMin)} className={inputCls + " w-28"} />
-              <span className="text-muted-foreground">–</span>
-              <input name="end" type="time" defaultValue={t2v(sl.endMin)} className={inputCls + " w-28"} />
-              <SubmitButton className={btnGhostCls + " px-2.5 py-1.5 text-[13.5px]"} pendingText="…">Save</SubmitButton>
-              <SubmitButton formAction={deleteSlot.bind(null, slug, sl.id, section)}
-                className="rounded-md px-2 py-1.5 text-[13.5px] text-danger hover:bg-danger/10" pendingText="…">
-                Remove
-              </SubmitButton>
-            </form>
+            <li key={sl.id}>
+              <details className="group">
+                <summary className="flex min-h-12 cursor-pointer select-none items-center gap-4 py-1.5 text-[15.5px] [&::-webkit-details-marker]:hidden">
+                  <span className="w-[6.4rem] shrink-0 whitespace-nowrap text-muted-foreground" data-nums="">{t2v(sl.startMin)}–{t2v(sl.endMin)}</span>
+                  <span className={`min-w-0 flex-1 truncate ${sl.kind === "teaching" ? "font-medium" : "text-muted-foreground"}`}>{sl.name}</span>
+                  <ChevronDown size={16} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                </summary>
+                <form action={saveSlot.bind(null, slug, sl.id)} className="grid grid-cols-2 gap-3 pb-4 pt-1">
+                  <input type="hidden" name="section" value={section} />
+                  <Field label="Name"><input name="name" defaultValue={sl.name} required className={inputCls} /></Field>
+                  <Field label="Kind"><select name="kind" defaultValue={sl.kind} className={inputCls}>{KINDS.map((k) => <option key={k} value={k}>{KIND_WORDS[k]}</option>)}</select></Field>
+                  <Field label="Starts"><input name="start" type="time" defaultValue={t2v(sl.startMin)} required className={inputCls} /></Field>
+                  <Field label="Ends"><input name="end" type="time" defaultValue={t2v(sl.endMin)} required className={inputCls} /></Field>
+                  <div className="col-span-2 flex items-center justify-between gap-3">
+                    <SubmitButton className={btnGhostCls} pendingText="Saving…">Save</SubmitButton>
+                    <SubmitButton formAction={deleteSlot.bind(null, slug, sl.id, section)} className="min-h-10 px-2 text-[14px] font-medium text-danger" pendingText="Removing…">Remove it and its lessons</SubmitButton>
+                  </div>
+                </form>
+              </details>
+            </li>
           ))}
-        </div>
-        <form action={addSlot.bind(null, slug)} className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3">
+          {slots.length === 0 && <li className="py-3 text-[15px] text-muted-foreground">Nothing yet. Add the first period below.</li>}
+        </ul>
+        <form action={addSlot.bind(null, slug)} className="mt-2 grid grid-cols-2 gap-3 border-t border-border pt-4">
+          <p className="col-span-2 text-[15.5px] font-semibold">Add a period or a break</p>
           <input type="hidden" name="section" value={section} />
-          <Field label="Name"><input name="name" placeholder="Period 8" required className={inputCls + " w-36"} /></Field>
-          <Field label="Kind">
-            <select name="kind" className={inputCls + " w-28"}>
-              {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-            </select>
-          </Field>
-          <Field label="Start"><input name="start" type="time" required className={inputCls + " w-28"} /></Field>
-          <Field label="End"><input name="end" type="time" required className={inputCls + " w-28"} /></Field>
-          <SubmitButton className={btnCls} pendingText="Adding…">Add slot</SubmitButton>
+          <Field label="Name"><input name="name" placeholder={`Period ${slots.filter((x) => x.kind === "teaching").length + 1}`} required className={inputCls} /></Field>
+          <Field label="Kind"><select name="kind" className={inputCls}>{KINDS.map((k) => <option key={k} value={k}>{KIND_WORDS[k]}</option>)}</select></Field>
+          <Field label="Starts"><input name="start" type="time" defaultValue={slots.length ? t2v(Math.max(...slots.map((x) => x.endMin))) : "07:30"} required className={inputCls} /></Field>
+          <Field label="Ends"><input name="end" type="time" defaultValue={slots.length ? t2v(Math.max(...slots.map((x) => x.endMin)) + 40) : "08:10"} required className={inputCls} /></Field>
+          <SubmitButton className={btnCls + " col-span-2 sm:justify-self-start"} pendingText="Adding…">Add it</SubmitButton>
         </form>
-      </Card>
+      </Card>}
 
       {/* ── section subject set ── */}
+      {view === "subjects" && <>
       <Card className="mb-5">
         <h2 className="font-semibold">{SECTION_LABELS[section]} subjects</h2>
         <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Every class in {SECTION_LABELS[section]} inherits this list — score sheets, allocations and the
-          timetable all follow it. The catalogue itself is managed under{" "}
-          <Link href="/settings" className="text-primary">Settings → Subjects</Link>.
+          Tick what {SECTION_LABELS[section]} classes study. A subject not on the list? Add it under{" "}
+          <Link href="/settings?s=subjects" className="font-medium text-primary">Subjects</Link>.
         </p>
         <form action={saveSectionSubjects.bind(null, slug)} className="mt-3">
           <input type="hidden" name="section" value={section} />
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
             {S.subjects.map((s) => (
-              <label key={s.id} className="flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-[14px]">
+              <label key={s.id} className="flex items-center gap-2 rounded-md border border-border min-h-11 px-3 text-[15px]">
                 <input type="checkbox" name="subjectId" value={s.id} defaultChecked={secSubjectIds.has(s.id)} />
                 {s.name}
               </label>
@@ -142,7 +137,7 @@ export default async function DayPlanSettings({ params, searchParams }: {
       <Card>
         <h2 className="font-semibold">Classes in {SECTION_LABELS[section]}</h2>
         <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Classes inherit the section list. Open one only when it genuinely differs.
+          Every class studies the list above. Change one only if it is different.
         </p>
         <ul className="mt-3 divide-y divide-border text-sm">
           {sectionClasses.map((c) => {
@@ -154,9 +149,9 @@ export default async function DayPlanSettings({ params, searchParams }: {
                   <span className="font-medium">{c.name}</span>
                   <span className="flex items-center gap-2">
                     <span className="text-[13px] text-muted-foreground" data-nums="">{eff.length} subjects</span>
-                    {deviates && <Badge tone="warning">deviates</Badge>}
-                    <Link href={`?s=${section}&cls=${c.id}`} className="text-[13.5px] font-medium text-primary">
-                      {openCls?.id === c.id ? "editing…" : "Adjust"}
+                    {deviates && <Badge tone="warning">different</Badge>}
+                    <Link href={`?s=${section}&v=subjects&cls=${c.id}`} className="text-[13.5px] font-medium text-primary">
+                      {openCls?.id === c.id ? "Editing" : "Change"}
                     </Link>
                   </span>
                 </div>
@@ -164,8 +159,7 @@ export default async function DayPlanSettings({ params, searchParams }: {
                   <form action={saveClassDeviation.bind(null, slug, c.id)}
                     className="mt-2 rounded-md border border-border p-3">
                     <p className="mb-2 text-[13px] text-muted-foreground">
-                      Tick exactly what <b>{c.name}</b> studies — only the difference from the
-                      {" "}{SECTION_LABELS[section]} list is stored.
+                      Tick exactly what <b>{c.name}</b> studies .
                     </p>
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                       {S.subjects.map((s) => (
@@ -178,7 +172,7 @@ export default async function DayPlanSettings({ params, searchParams }: {
                     </div>
                     <div className="mt-3 flex gap-2">
                       <SubmitButton className={btnCls} pendingText="Saving…">Save {c.name}</SubmitButton>
-                      <Link href={`?s=${section}`} className={btnGhostCls}>Close</Link>
+                      <Link href={`?s=${section}&v=subjects`} className={btnGhostCls}>Close</Link>
                     </div>
                   </form>
                 )}
@@ -190,6 +184,7 @@ export default async function DayPlanSettings({ params, searchParams }: {
           )}
         </ul>
       </Card>
+      </>}
     </div>
   );
 }

@@ -1,10 +1,11 @@
+import { Fold } from "@/ui/person";
 import { schoolNow } from "@/core/clock";
 import { getHolidayMap, isWeekend } from "@/core/calendar";
 import { plansOf } from "@/core/term-plan";
 import { PLAN_WORDS, type PlanKind } from "@/core/term-phase";
 import Link from "next/link";
 import { and, eq, gte, lte } from "drizzle-orm";
-import { CalendarRange, ChevronLeft, ChevronRight, Flag, PartyPopper } from "lucide-react";
+import { CalendarRange, ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { db } from "@/db";
 import { events, holidays, terms, academicYears, classes } from "@/db/schema";
 import { requireModule, getCurrentTerm } from "@/core/school-context";
@@ -117,23 +118,23 @@ export default async function SchoolCalendar({ params, searchParams }: {
         <PageHeader title="Calendar"
           sub={current ? `${current.year?.name} · ${current.name}` : "The school's year at a glance"}
           action={isAdmin ? { href: "/calendar/plan", label: "Term plan" } : undefined} />
-        <Card className="overflow-x-auto">
+        <Card className="max-md:p-3">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold" data-nums="">{MONTHS[mm - 1]} {yy}</h2>
             <div className="flex items-center gap-1">
               <Link aria-label="Previous month" href={`/calendar?m=${prev}`}
-                className="rounded-md border border-border p-1.5 hover:bg-muted"><ChevronLeft size={15} /></Link>
+                className="flex h-10 w-10 items-center justify-center rounded-md border border-border hover:bg-muted"><ChevronLeft size={15} /></Link>
               <Link href="/calendar"
-                className="rounded-md border border-border px-2.5 py-1 text-[13.5px] font-medium hover:bg-muted">Today</Link>
+                className="flex h-10 items-center rounded-md border border-border px-3 text-[14px] font-medium hover:bg-muted">Today</Link>
               <Link aria-label="Next month" href={`/calendar?m=${next}`}
-                className="rounded-md border border-border p-1.5 hover:bg-muted"><ChevronRight size={15} /></Link>
+                className="flex h-10 w-10 items-center justify-center rounded-md border border-border hover:bg-muted"><ChevronRight size={15} /></Link>
             </div>
           </div>
           <table className="mt-3 w-full table-fixed border-collapse">
             <thead>
               <tr>
                 {DOW.map((d, i) => (
-                  <th key={d} className={`border border-border px-1 py-1 text-[12.5px] font-semibold uppercase tracking-wide ${i >= 5 ? "w-[9%] bg-muted/60 text-faint" : "text-muted-foreground"}`}>
+                  <th key={d} className={`border border-border px-1 py-1 text-[12.5px] font-semibold ${i >= 5 ? "w-[9%] max-md:w-auto bg-muted/60 text-faint" : "text-muted-foreground"}`}>
                     {d}
                   </th>
                 ))}
@@ -150,7 +151,7 @@ export default async function SchoolCalendar({ params, searchParams }: {
                     const dayEvts = evtsByDate.get(iso) ?? [];
                     const isToday = iso === todayIso;
                     return (
-                      <td key={iso} className={`h-20 select-none border border-border p-1 align-top
+                      <td key={iso} className={`h-20 select-none border border-border p-1 align-top max-md:h-12 max-md:text-center
                         ${weekend ? "bg-muted/60" : hol ? "bg-danger-soft/70" : ""}
                         ${inMonth ? "" : "opacity-35"}`}>
                         <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[12.5px]
@@ -159,32 +160,40 @@ export default async function SchoolCalendar({ params, searchParams }: {
                           {Number(iso.slice(8, 10))}
                         </span>
                         {weekend && inMonth && wi === 0 && (
-                          <span className="block text-[10.5px] uppercase tracking-wide text-faint">off</span>
+                          <span className="block text-[10.5px] uppercase tracking-wide text-faint max-md:hidden">off</span>
                         )}
+                        {/* a phone has no room for words in a day: a dot each, and the list below says what they are */}
+                        {inMonth && (mark || hol || planOn(iso).length || dayEvts.length) ? (
+                          <span className="mt-1 flex justify-center gap-0.5 md:hidden">
+                            {hol && <i className="h-1.5 w-1.5 rounded-full bg-danger" />}
+                            {!hol && planOn(iso).length > 0 && <i className="h-1.5 w-1.5 rounded-full bg-warning" />}
+                            {(mark || dayEvts.length > 0) && <i className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                          </span>
+                        ) : null}
                         {mark && (
-                          <span className="mt-0.5 block truncate rounded bg-primary/10 px-1 py-0.5 text-[11px] font-semibold text-primary" title={mark}>
+                          <span className="mt-0.5 block truncate rounded max-md:hidden bg-primary/10 px-1 py-0.5 text-[11px] font-semibold text-primary" title={mark}>
                             <Flag size={9} className="mr-0.5 inline" />{mark}
                           </span>
                         )}
                         {hol && (
-                          <span className="mt-0.5 block truncate rounded bg-danger/10 px-1 py-0.5 text-[11px] font-medium text-danger" title={hol}>
+                          <span className="mt-0.5 block truncate rounded max-md:hidden bg-danger/10 px-1 py-0.5 text-[11px] font-medium text-danger" title={hol}>
                             {hol}
                           </span>
                         )}
                         {!hol && planOn(iso).map((p) => (
                           <span key={p.id} title={PLAN_WORDS[p.kind as PlanKind].label}
-                            className="mt-0.5 block truncate rounded bg-warning-soft px-1 py-0.5 text-[11px] font-semibold text-warning">
+                            className="mt-0.5 block truncate rounded max-md:hidden bg-warning-soft px-1 py-0.5 text-[11px] font-semibold text-warning">
                             {PLAN_WORDS[p.kind as PlanKind].label}
                           </span>
                         ))}
                         {dayEvts.slice(0, 2).map((e) => (
                           <span key={e.id} title={`${e.title}${e.classId ? ` · ${className.get(e.classId)}` : ""}`}
-                            className="mt-0.5 block truncate rounded bg-brand-soft px-1 py-0.5 text-[11px] font-medium text-primary">
+                            className="mt-0.5 block truncate rounded max-md:hidden bg-brand-soft px-1 py-0.5 text-[11px] font-medium text-primary">
                             {e.title}
                           </span>
                         ))}
                         {dayEvts.length > 2 && (
-                          <span className="block text-[11px] text-muted-foreground" data-nums="">+{dayEvts.length - 2} more</span>
+                          <span className="block text-[11px] text-muted-foreground max-md:hidden" data-nums="">+{dayEvts.length - 2} more</span>
                         )}
                       </td>
                     );
@@ -193,15 +202,23 @@ export default async function SchoolCalendar({ params, searchParams }: {
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[12.5px] text-muted-foreground">
-            Weekends are greyed out — school records run Monday to Friday. Holidays and the mid-term break show in red;
-            term opening and closing days carry a flag.
-          </p>
+          {/* the month in words: what each dot is */}
+          <ul className="mt-3 divide-y divide-border md:hidden">
+            {weeks.flat().filter((iso) => iso.slice(0, 7) === `${yy}-${String(mm).padStart(2, "0")}`).flatMap((iso) => [
+              ...(termMarks.get(iso) ? [{ k: iso + "m", iso, dot: "bg-primary", w: termMarks.get(iso)! }] : []),
+              ...(offDays.get(iso) ? [{ k: iso + "h", iso, dot: "bg-danger", w: `${offDays.get(iso)}, no school` }] : []),
+              ...(offDays.get(iso) ? [] : planOn(iso).filter((p) => p.startsOn === iso).map((p) => ({ k: p.id, iso, dot: "bg-warning", w: `${PLAN_WORDS[p.kind as PlanKind].label}${p.endsOn > p.startsOn ? `, to ${fmtD(p.endsOn)}` : ""}` }))),
+              ...(evtsByDate.get(iso) ?? []).map((e) => ({ k: e.id, iso, dot: "bg-primary", w: `${e.title}${e.classId ? `, ${className.get(e.classId)}` : ""}` })),
+            ]).map((x) => (
+              <li key={x.k} className="flex items-baseline gap-3 py-2 text-[15px]"><span className="w-24 shrink-0 whitespace-nowrap text-[14px] text-muted-foreground" data-nums="">{fmtD(x.iso)}</span><i className={`h-2 w-2 shrink-0 rounded-full ${x.dot}`} /><span className="min-w-0">{x.w}</span></li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[13.5px] text-muted-foreground">Red is no school, amber is the term plan.</p>
         </Card>
       </div>
 
       <div className="space-y-4">
-        <Card>
+        <Card className="max-md:hidden">
           <h2 className="flex items-center gap-2 font-semibold"><CalendarRange size={15} className="text-primary" /> Coming up</h2>
           <ul className="mt-2.5 space-y-2 text-sm">
             {coming.map((c) => (
@@ -219,8 +236,8 @@ export default async function SchoolCalendar({ params, searchParams }: {
 
         {isAdmin && (
           <>
-            <Card>
-              <h2 className="flex items-center gap-2 font-semibold"><PartyPopper size={15} className="text-primary" /> Add an event</h2>
+            <Card className="py-1">
+              <Fold title="Add an event" hint="Parents and staff see it in the app">
               <form action={addCalendarEvent.bind(null, slug)} className="mt-3 space-y-2.5">
                 <Field label="Title"><input name="title" required className={inputCls} /></Field>
                 <Field label="When"><input name="startsAt" type="datetime-local" required className={inputCls} /></Field>
@@ -231,11 +248,11 @@ export default async function SchoolCalendar({ params, searchParams }: {
                   </select>
                 </Field>
                 <SubmitButton className={btnCls + " w-full"} pendingText="Adding…">Add to calendar</SubmitButton>
-                <p className="text-[12.5px] text-muted-foreground">Shows here and on the Announcements page — one list.</p>
               </form>
+              </Fold>
             </Card>
-            <Card>
-              <h2 className="flex items-center gap-2 font-semibold"><Flag size={15} className="text-danger" /> Mark a holiday</h2>
+            <Card className="py-1">
+              <Fold title="Mark a holiday" hint="No registers on that day">
               <form action={addHoliday.bind(null, slug)} className="mt-3 space-y-2.5">
                 <Field label="Name"><input name="name" required placeholder="Farmers' Day" className={inputCls} /></Field>
                 <div className="grid grid-cols-2 gap-2">
@@ -243,22 +260,20 @@ export default async function SchoolCalendar({ params, searchParams }: {
                   <Field label="To (optional)"><input name="to" type="date" className={inputCls} /></Field>
                 </div>
                 <SubmitButton className={btnCls + " w-full"} pendingText="Marking…">Mark holiday</SubmitButton>
-                <p className="text-[12.5px] text-muted-foreground">
-                  Holiday days drop out of attendance sheets and tallies automatically.
-                </p>
               </form>
               {hols.length > 0 && (
                 <ul className="mt-3 space-y-1 border-t border-border pt-3 text-[13.5px]">
                   {[...hols].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8).map((h) => (
                     <li key={h.id} className="flex items-center justify-between gap-2">
-                      <span data-nums="">{fmtD(h.date)} — {h.name}</span>
+                      <span data-nums="">{fmtD(h.date)}, {h.name}</span>
                       <form action={removeHoliday.bind(null, slug, h.id)}>
-                        <SubmitButton className="text-[12.5px] text-danger underline-offset-2 hover:underline">remove</SubmitButton>
+                        <SubmitButton className="text-[12.5px] text-danger underline-offset-2 hover:underline">Remove</SubmitButton>
                       </form>
                     </li>
                   ))}
                 </ul>
               )}
+              </Fold>
             </Card>
           </>
         )}

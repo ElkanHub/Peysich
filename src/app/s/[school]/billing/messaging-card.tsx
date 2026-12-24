@@ -39,9 +39,9 @@ export async function MessagingCard({ slug, schoolId }: { slug: string; schoolId
 
   return (
     <Card className="mb-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">SMS balance</p>
+          <p className="text-[14px] text-muted-foreground">SMS balance</p>
           <p className={cn("mt-1 text-3xl font-semibold tracking-tight", balance <= 0 ? "text-danger" : low ? "text-warning" : "")} data-nums="">
             {sms.toLocaleString()} SMS
           </p>

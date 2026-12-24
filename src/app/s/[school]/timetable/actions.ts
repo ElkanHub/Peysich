@@ -42,7 +42,7 @@ export async function placeEntry(slug: string, classId: string, day: string, slo
   const cls = S.classById.get(classId);
   if (!slot || !cls || slot.kind !== "teaching") return { error: "That isn't a lesson period." };
   if (!S.effectiveSubjectIds(classId).includes(subjectId))
-    return { error: "That subject isn't on this class's list — add it under Settings → Day plan & subjects." };
+    return { error: "That subject is not taught in this class yet. Tick it under School settings, The school day." };
   const teacherId = S.teacherFor(classId, subjectId);
   const clash = teacherId && clashMessage(S, teacherId, day, slotId, S.entries.find((e) =>
     e.classId === classId && e.day === day && e.slotId === slotId)?.id);

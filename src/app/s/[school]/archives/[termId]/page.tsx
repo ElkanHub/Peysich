@@ -33,7 +33,7 @@ export default async function TermArchive({ params, searchParams }: {
   const termId = sp.t || routeTerm; // the picker keeps the section and changes the term
   const { school, user } = await requireSchool(slug, ["admin", "teacher"]);
   const term = (await listTerms(school.id)).find((t) => t.id === termId);
-  if (!term || term.state !== "closed") notFound();
+  if (!term || term.state !== "closed" || !term.openedAt) notFound();
   const mine = user.role === "teacher" ? await getTeacherClassIds(school.id, user.id) : null;
   const index = (await archiveIndex(school.id, termId, mine)).filter((s) => !mine || STAFF_SECTIONS.has(s.section));
   const active = index.find((s) => s.section === sp.s);

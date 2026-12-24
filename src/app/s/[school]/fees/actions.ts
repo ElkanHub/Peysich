@@ -1,15 +1,15 @@
 "use server";
 import { schoolToday } from "@/core/clock";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import {
   feeTypes, feeItems, feeInvoices, students, guardians, studentGuardians,
-  scholarships, studentScholarships, feeAdjustments, schools,
+  scholarships, studentScholarships, feeAdjustments, levels, schools,
 } from "@/db/schema";
 import { requireModule, getCurrentTerm } from "@/core/school-context";
-import { requireWritableTerm } from "@/core/terms";
+import { getWorkingTerm, requireWritableTerm, schoolWritable } from "@/core/terms";
 import { canFeeAction, type FeeActionKey } from "@/core/access";
 import { invalidateSchool } from "@/core/tenant";
 import { uid } from "@/lib/utils";
@@ -23,7 +23,7 @@ import { getFeesConfig, getRemindersSent, confirmTail, ghs } from "@/modules/fee
 async function requireFees(slug: string, action?: FeeActionKey) {
   const ctx = await requireModule(slug, "fees", ["admin"]);
   if (action && !(await canFeeAction(ctx.school.id, ctx.user.id, ctx.user.role, action)))
-    redirect(withFlash("/fees", "Your access doesn't cover that money action — ask a full admin under Settings → Team & access.", { error: true }));
+    redirect(withFlash("/fees", "Your access doesn't cover that money action — ask a full admin under School settings.", { error: true }));
   return ctx;
 }
 
@@ -38,6 +38,13 @@ const touch = (extra?: string) => {
 async function writableOr(school: { id: string; status: string }, back: string) {
   try { return await requireWritableTerm(school); }
   catch (e) { redirect(withFlash(back, (e as Error).message, { error: true })); }
+}
+
+/** The term whose amounts are being set. The amounts can be ready before the
+ *  term starts; only bills and payments wait for its first day. */
+async function pricingTerm(school: { id: string; status: string }, back: string) {
+  const t = await getWorkingTerm(school.id);
+  return t?.state === "upcoming" && schoolWritable(school.status) ? t : writableOr(school, back);
 }
 
 export async function saveFeesSettings(slug: string, f: FormData) {
@@ -55,19 +62,20 @@ export async function saveFeesSettings(slug: string, f: FormData) {
   await db.update(schools).set({ settings }).where(eq(schools.id, school.id));
   invalidateSchool(slug);
   touch("/settings");
-  redirect(`/fees/setup?flash=saved`);
+  redirect(`/fees/setup?v=pay&flash=saved`);
 }
 
 // ── catalog: types ─────────────────────────────────────────────────────
 export async function addFeeType(slug: string, f: FormData) {
   const { school } = await requireFees(slug, "catalog");
+  const id = uid();
   await db.insert(feeTypes).values({
-    id: uid(), schoolId: school.id, name: String(f.get("name")).trim(),
+    id, schoolId: school.id, name: String(f.get("name")).trim(),
     kind: String(f.get("kind") || "other"),
     recurring: f.get("recurring") !== "once",
     optional: f.get("optional") === "on",
   });
-  touch(); redirect(`/fees/setup?flash=saved`);
+  touch(); redirect(withFlash(`/fees/setup?f=${id}`, `${String(f.get("name")).trim()} added. Now type what each level pays.`));
 }
 
 export async function updateFeeType(slug: string, typeId: string, f: FormData) {
@@ -78,43 +86,49 @@ export async function updateFeeType(slug: string, typeId: string, f: FormData) {
     recurring: f.get("recurring") !== "once",
     optional: f.get("optional") === "on",
   }).where(and(eq(feeTypes.id, typeId), eq(feeTypes.schoolId, school.id)));
-  touch(); redirect(`/fees/setup?flash=saved`);
+  touch(); redirect(`/fees/setup?v=types&flash=saved`);
 }
 
 export async function deleteFeeType(slug: string, typeId: string) {
   const { school } = await requireFees(slug, "catalog");
   await db.delete(feeTypes).where(and(eq(feeTypes.id, typeId), eq(feeTypes.schoolId, school.id)));
-  touch(); redirect(`/fees/setup?flash=done`);
+  touch(); redirect(`/fees/setup?v=types&flash=done`);
 }
 
 // ── catalog: amounts per level ─────────────────────────────────────────
-export async function saveFeeItem(slug: string, f: FormData) {
+/** Every level's amount for one fee, saved together. Empty means the level does not pay it. */
+export async function saveFeeAmounts(slug: string, feeTypeId: string, f: FormData) {
   const { school } = await requireFees(slug, "catalog");
-  const term = await writableOr(school, "/fees/setup");
-  const feeTypeId = String(f.get("feeTypeId"));
-  const levelId = String(f.get("levelId"));
-  const amount = Math.round(Number(f.get("amountGhs")) * 100);
-  const dueDate = String(f.get("dueDate") || "") || null;
-  const [existing] = await db.select().from(feeItems).where(and(
-    eq(feeItems.schoolId, school.id), eq(feeItems.termId, term.id),
-    eq(feeItems.feeTypeId, feeTypeId), eq(feeItems.levelId, levelId)));
-  if (amount <= 0) {
-    if (existing) await db.delete(feeItems).where(eq(feeItems.id, existing.id));
-  } else if (existing) {
-    await db.update(feeItems).set({ amountPesewas: amount, dueDate }).where(eq(feeItems.id, existing.id));
-  } else {
-    await db.insert(feeItems).values({
-      id: uid(), schoolId: school.id, feeTypeId, termId: term.id, levelId,
-      amountPesewas: amount, dueDate,
-    });
-  }
-  touch(); redirect(`/fees/setup?flash=saved`);
+  const back = `/fees/setup?f=${encodeURIComponent(feeTypeId)}`;
+  const term = await pricingTerm(school, back);
+  const [[type], lvs, now] = await Promise.all([
+    db.select().from(feeTypes).where(and(eq(feeTypes.schoolId, school.id), eq(feeTypes.id, feeTypeId))),
+    db.select({ id: levels.id, name: levels.name }).from(levels).where(eq(levels.schoolId, school.id)),
+    db.select().from(feeItems).where(and(eq(feeItems.schoolId, school.id), eq(feeItems.termId, term.id), eq(feeItems.feeTypeId, feeTypeId), isNull(feeItems.classId))),
+  ]);
+  if (!type) redirect(withFlash("/fees/setup", "That fee was removed.", { error: true }));
+  const has = new Map(now.map((i) => [i.levelId, i]));
+  const want = lvs.filter((l) => f.has(`a_${l.id}`)).map((l) => ({ ...l, raw: String(f.get(`a_${l.id}`)).trim(), pesewas: Math.round(Number(f.get(`a_${l.id}`)) * 100) }));
+  const bad = want.find((w) => w.raw && (!Number.isFinite(w.pesewas) || w.pesewas < 0));
+  if (bad) redirect(withFlash(back, `The amount for ${bad.name} is not a number. Nothing was saved.`, { error: true }));
+  let changed = 0;
+  await db.transaction(async (tx) => {
+    for (const w of want) {
+      const old = has.get(w.id);
+      if ((old?.amountPesewas ?? 0) === w.pesewas) continue;
+      changed++;
+      if (w.pesewas <= 0) await tx.delete(feeItems).where(eq(feeItems.id, old!.id));
+      else if (old) await tx.update(feeItems).set({ amountPesewas: w.pesewas }).where(eq(feeItems.id, old.id));
+      else await tx.insert(feeItems).values({ id: uid(), schoolId: school.id, feeTypeId, termId: term.id, levelId: w.id, amountPesewas: w.pesewas });
+    }
+  });
+  touch(); redirect(withFlash(back, changed ? `${type.name} saved for ${changed} level${changed === 1 ? "" : "s"}. Bills already made keep their amounts.` : "Nothing had changed."));
 }
 
 /** Start the new term from the previous one — amounts copy, then adjust. */
 export async function copyItemsFromTerm(slug: string, fromTermId: string) {
   const { school } = await requireFees(slug, "catalog");
-  const term = await writableOr(school, "/fees/setup");
+  const term = await pricingTerm(school, "/fees/setup");
   if (fromTermId === term.id) redirect(`/fees/setup?flash=error`);
   const src = await db.select().from(feeItems).where(and(
     eq(feeItems.schoolId, school.id), eq(feeItems.termId, fromTermId)));
@@ -138,13 +152,13 @@ export async function addScholarship(slug: string, f: FormData) {
       : Math.max(1, Math.min(100, Number(f.get("value")) || 0)),
     feeTypeId: String(f.get("feeTypeId") || "") || null,
   });
-  touch(); redirect(`/fees/setup?flash=saved`);
+  touch(); redirect(`/fees/setup?v=discounts&flash=saved`);
 }
 
 export async function deleteScholarship(slug: string, id: string) {
   const { school } = await requireFees(slug, "catalog");
   await db.delete(scholarships).where(and(eq(scholarships.id, id), eq(scholarships.schoolId, school.id)));
-  touch(); redirect(`/fees/setup?flash=done`);
+  touch(); redirect(`/fees/setup?v=discounts&flash=done`);
 }
 
 export async function grantScholarship(slug: string, studentId: string, f: FormData) {

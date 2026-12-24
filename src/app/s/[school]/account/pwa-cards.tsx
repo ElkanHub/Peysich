@@ -74,6 +74,8 @@ export function NotificationsCard() {
     setBusy(false);
   };
 
+  // not switched on by SchoolSpec: there is nothing this person can do, so show nothing
+  if (state === "server-off") return null;
   const Icon = state === "on" ? BellRing : state === "denied" ? BellOff : Bell;
   return (
     <Card>
@@ -89,7 +91,6 @@ export function NotificationsCard() {
             {state === "on" && "On for this device — announcements, report releases and reminders arrive even when the app is closed."}
             {state === "off" && "Get announcements, report card releases and register reminders on this device."}
             {state === "denied" && "Notifications are blocked for this site in your browser settings. Allow them there, then come back."}
-            {state === "server-off" && "Notifications aren't switched on for SchoolSpec yet — the platform team needs to add its push keys (docs/CONNECTIONS.md §5)."}
             {state === "needs-install" && "On iPhone and iPad, notifications need the app on your home screen first: tap Share, then “Add to Home Screen”, and open SchoolSpec from there."}
             {state === "unsupported" && "This browser can't receive notifications. Chrome, Edge or Samsung Internet on Android, or the installed app on iOS 16.4+, all can."}
           </p>

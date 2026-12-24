@@ -17,7 +17,7 @@ import { withFlash } from "@/lib/flash";
 export async function runPromotion(slug: string, f: FormData) {
   const { school, user } = await requireSchool(slug, ["admin"]);
   const end = await yearEndOf(school.id);
-  if (!end.ok) return redirect(withFlash(end.go === "settings" ? "/settings" : "/", end.why, { error: true }));
+  if (!end.ok) return redirect(withFlash(end.go === "settings" ? "/settings?s=calendar" : "/", end.why, { error: true }));
   const all = await listTerms(school.id);
   const lastDay = all.filter((t) => t.yearId === end.year.id).map((t) => t.endsAt).sort().at(-1)!;
 
