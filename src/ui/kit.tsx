@@ -1,3 +1,4 @@
+import { HowToWords } from "@/help/how-to-button";
 import { Children, Suspense, cloneElement, isValidElement, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -11,13 +12,13 @@ import { SoftLink } from "./soft-link";
    hairline borders, one accent, stable action placement (doc 06 laws). */
 
 export const inputCls =
-  "w-full rounded-md border border-border bg-card px-3 py-2 text-sm shadow-[var(--shadow-sm)] outline-none transition-colors placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/25";
+  "w-full rounded-md border border-border bg-card px-3 py-2 text-sm max-md:min-h-11 shadow-[var(--shadow-sm)] outline-none transition-colors placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/25";
 export const btnCls =
-  "inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-primary px-4.5 text-sm font-semibold text-primary-foreground shadow-[var(--shadow-sm)] transition-all hover:bg-brand-strong active:scale-[.98] disabled:pointer-events-none disabled:opacity-55";
+  "inline-flex h-9 max-md:h-11 max-md:text-[15px] items-center justify-center gap-1.5 rounded-full bg-primary px-4.5 text-sm font-semibold text-primary-foreground shadow-[var(--shadow-sm)] transition-all hover:bg-brand-strong active:scale-[.98] disabled:pointer-events-none disabled:opacity-55";
 export const btnGhostCls =
-  "inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-medium shadow-[var(--shadow-sm)] transition-colors hover:border-border-strong hover:bg-muted";
+  "inline-flex h-9 max-md:h-11 max-md:text-[15px] items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-medium shadow-[var(--shadow-sm)] transition-colors hover:border-border-strong hover:bg-muted";
 export const btnDangerCls =
-  "inline-flex h-9 items-center justify-center rounded-full bg-danger px-4.5 text-sm font-semibold text-white shadow-[var(--shadow-sm)] transition-opacity hover:opacity-90";
+  "inline-flex h-9 max-md:h-11 max-md:text-[15px] items-center justify-center rounded-full bg-danger px-4.5 text-sm font-semibold text-white shadow-[var(--shadow-sm)] transition-opacity hover:opacity-90";
 
 /** A labelled control. `required` shows a visible marker, `optional` says so
  *  in the label; by default the label says neither. */
@@ -26,7 +27,7 @@ export function Field({ label, children, required, optional }: {
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block font-mono text-[12px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+      <span className="mb-1.5 block text-[14px] font-medium text-foreground/80">
         {label}
         {required && <span className="ml-1.5 normal-case tracking-normal text-danger">required</span>}
         {optional && <span className="ml-1.5 normal-case tracking-normal text-faint">(optional)</span>}
@@ -36,26 +37,31 @@ export function Field({ label, children, required, optional }: {
   );
 }
 
-/** Page header: title left, ONE primary action top-right. Always. On a
- *  phone a back chevron leads the title (the breadcrumb trail is desktop-only). */
-export function PageHeader({ title, sub, action, back }: {
+/** Page header: title left, ONE primary action top-right. Always. The line
+ *  under it says what the page is for; on a phone "Show me how" sits there too,
+ *  so nobody has to work a page out alone. */
+export function PageHeader({ title, sub, action, back, help = true }: {
   /** where this screen sits inside another one: the phone's chevron goes there, a desktop reads the words */
   back?: { href: string; label: string };
-  title: string; sub?: string; action?: { href: string; label: string } | React.ReactNode;
+  title: string; sub?: ReactNode; action?: { href: string; label: string } | React.ReactNode; help?: boolean;
 }) {
+  const link = action != null && typeof action === "object" && "href" in action;
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3 lg:mb-6">
-      <div className="flex min-w-0 items-start">
-        <PhoneBack to={back?.href} />
-        <div className="min-w-0">
-          {back && <SoftLink href={back.href} className="mb-0.5 inline-flex items-center text-[14px] font-medium text-primary max-lg:hidden">← {back.label}</SoftLink>}
-          <h1 className="text-[22px] font-bold leading-tight tracking-[-0.028em]">{title}</h1>
-          {sub && <p className="mt-1 text-[14px] text-muted-foreground">{sub}</p>}
+    <div className="mb-4 lg:mb-6">
+      {back && <SoftLink href={back.href} className="mb-0.5 inline-flex items-center text-[14px] font-medium text-primary max-lg:hidden">← {back.label}</SoftLink>}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3">
+        <div className={cn("flex min-w-0 items-center", link && "flex-1")}>
+          <PhoneBack to={back?.href} />
+          <h1 className="min-w-0 text-[23px] font-bold leading-tight tracking-[-0.028em]">{title}</h1>
         </div>
+        {link ? <Link href={action.href} className={cn(btnCls, "shrink-0")}>{action.label}</Link> : (action as React.ReactNode)}
       </div>
-      {action != null && typeof action === "object" && "href" in action
-        ? <Link href={action.href} className={btnCls}>{action.label}</Link>
-        : (action as React.ReactNode)}
+      {(sub || help) && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[14.5px] text-muted-foreground">
+          {sub && <span>{sub}</span>}
+          {help && <HowToWords />}
+        </div>
+      )}
     </div>
   );
 }
@@ -87,12 +93,12 @@ export function Stat({ label, value, tone, icon, hint }: {
   };
   return (
     <Card className={cn("hover:shadow-[var(--shadow-md)]", tones[tone ?? "default"])}>
-      <p className={cn("font-mono text-[10.5px] font-medium uppercase tracking-[0.08em]",
-        "flex items-center gap-2", tone && tone !== "default" ? "opacity-80" : "text-muted-foreground")}>
+      <p className={cn("text-[13px] font-medium",
+        "stat-label flex items-center gap-2", tone && tone !== "default" ? "opacity-80" : "text-muted-foreground")}>
         {icon && <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-card/70 shadow-[var(--shadow-sm)]">{icon}</span>}
         {label}
       </p>
-      <p data-nums="" className="mt-2 text-[26px] font-bold leading-none tracking-[-0.03em]">
+      <p data-nums="" className="stat-value mt-2 text-[26px] font-bold leading-none tracking-[-0.03em]">
         {value}
       </p>
       {hint && <p className={cn("mt-1.5 text-[13px]", tone && tone !== "default" ? "opacity-80" : "text-muted-foreground")}>{hint}</p>}
@@ -207,11 +213,12 @@ export function Tile({ href, label, hint, spot, tone = "default", className }: {
   );
 }
 
-/** Stats: a grid on desktop, one swipe strip on a phone. */
+/** Stats: tiles on a desktop; on a phone one quiet panel split into cells
+ *  (globals.css .stat-strip), so every number is on screen at once. */
 export function StatStrip({ children, cols = 4, className }: { children: ReactNode; cols?: 2 | 3 | 4; className?: string }) {
   const grid = { 2: "md:grid-cols-2", 3: "md:grid-cols-3", 4: "md:grid-cols-2 lg:grid-cols-4" }[cols];
   return (
-    <div className={cn("mb-4 gap-3 max-md:-mx-4 max-md:flex max-md:snap-x max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden max-md:[&>*]:w-[150px] max-md:[&>*]:shrink-0 max-md:[&>*]:snap-start md:grid", grid, className)}>
+    <div className={cn("stat-strip mb-4 grid gap-3", cols === 3 ? "grid-cols-3" : "grid-cols-2", grid, className)}>
       {children}
     </div>
   );
@@ -353,7 +360,7 @@ export function DataTable({ head, children, search }: {
       )}
       <table className="w-full min-w-[560px] text-sm">
         <thead className="sticky top-0 z-10">
-          <tr className="border-b border-border bg-muted/60 text-left font-mono text-[10.5px] uppercase tracking-[0.07em] text-muted-foreground backdrop-blur">
+          <tr className="border-b border-border bg-muted/60 text-left text-[13px] text-muted-foreground backdrop-blur">
             {head.map((h, i) => <th key={i} className="px-4 py-2.5 font-medium">{h}</th>)}
           </tr>
         </thead>

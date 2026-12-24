@@ -229,6 +229,23 @@ export async function setAllocation(slug: string, classId: string, subjectId: st
   revalidatePath("/staff/allocations");
 }
 
+/** The same three choices from the class-at-a-time list: one name, saved at once. */
+export async function chooseTeacher(slug: string, classId: string, what: "class" | "register" | { subjectId: string }, teacherId: string) {
+  const { school } = await requireSchool(slug, ["admin"]);
+  if (teacherId) {
+    const [t] = await db.select({ id: staff.id }).from(staff).where(and(eq(staff.id, teacherId), eq(staff.schoolId, school.id)));
+    if (!t) throw new Error("No such teacher");
+  }
+  const mine = and(eq(classes.id, classId), eq(classes.schoolId, school.id));
+  if (what === "class") await db.update(classes).set({ classTeacherId: teacherId || null }).where(mine);
+  else if (what === "register") await db.update(classes).set({ formMasterId: teacherId || null }).where(mine);
+  else if (teacherId) {
+    const f = new FormData(); f.set("teacherId", teacherId);
+    await setAllocation(slug, classId, what.subjectId, f);
+  } else await matrixClearCell(slug, what.subjectId, classId);
+  revalidatePath("/staff/allocations");
+}
+
 /** The primary-school shortcut: class teacher takes every subject. */
 export async function fillClassWithTeacher(slug: string, classId: string) {
   const { school } = await requireSchool(slug, ["admin"]);

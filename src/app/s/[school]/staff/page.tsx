@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { staff } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
-import { DataTable, Empty, PageHeader, Stat, StatStrip, Tr, Td, Badge, Row, RowList, Tile, btnGhostCls, btnCls } from "@/ui/kit";
+import { DataTable, Empty, PageHeader, Tr, Td, Badge, Row, RowList, btnGhostCls, btnCls } from "@/ui/kit";
 import { Pagination, SearchBox, Filters } from "@/ui/list-controls";
 import { PER_PAGE } from "@/lib/utils";
 import { discardOnboarding } from "./staff-actions";
@@ -21,7 +21,7 @@ export default async function Staff({ params, searchParams }: {
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
-  const { school } = await requireSchool(slug, ["admin"]);
+  const { school, modules } = await requireSchool(slug, ["admin"]);
   const page = Math.max(1, Number(sp.page) || 1);
   const status = sp.status === "left" ? "left" : "active";
 
@@ -50,22 +50,12 @@ export default async function Staff({ params, searchParams }: {
 
   return (
     <div className="max-w-4xl">
-      <PageHeader title="Staff" sub={`${n} ${status === "left" ? "former" : "active"}`}
+      <PageHeader title="Staff" sub={status === "left" ? `${n} people who have left.` : `${n} people work here.`}
         action={{ href: "/staff/new", label: "Add staff" }} />
 
-      <StatStrip>
-        <Stat label="All staff" value={String(total)} />
-        <Stat label="Teachers" value={String(tally("teaching"))} tone="success" />
-        <Stat label="Office / support" value={`${tally("admin")} / ${tally("support")}`} />
-        <Stat label="Not yet saved" value={String(drafts.length)} tone={drafts.length ? "warning" : undefined} />
-      </StatStrip>
-      <div className="mb-4 grid grid-cols-2 gap-3 md:hidden">
-        <Tile href="/staff/allocations" label="Who teaches what" hint="Teaching & allocations" spot="spot-staff-room" tone="soft" />
-        <Tile href="/hr" label="Leave requests" spot="spot-leave" />
-      </div>
-      <div className="mb-4 hidden flex-wrap gap-2 md:flex">
-        <Link href="/staff/allocations" className={btnGhostCls}>Who teaches which class</Link>
-        <Link href="/hr" className={btnGhostCls}>Leave requests</Link>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Link href="/staff/allocations" className={btnGhostCls}>Who teaches what</Link>
+        {modules.has("hr") && <Link href="/hr" className={btnGhostCls}>Leave</Link>}
       </div>
 
       {drafts.length > 0 && (
@@ -110,10 +100,7 @@ export default async function Staff({ params, searchParams }: {
                 : s.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
               title={s.name}
               sub={[TYPE_LABEL[s.staffType], s.designation, s.phone].filter(Boolean).join(" · ")}
-              trailing={<>
-                {s.userId ? <Badge tone="success">{s.staffRole}</Badge> : <span className="text-[12px] text-muted-foreground">no login</span>}
-                <span className="h-4 w-4 text-faint">›</span>
-              </>} />
+              trailing={s.userId ? undefined : <span className="text-[13.5px] text-muted-foreground">No login</span>} />
           ))}
         </RowList>
         <div className="max-md:hidden">

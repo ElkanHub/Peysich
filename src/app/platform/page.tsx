@@ -4,7 +4,8 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { schools, plans, subscriptions, leads, students, feePayments } from "@/db/schema";
 import { Card, Stat, Badge, DataTable, Tr, Td } from "@/ui/kit";
-import { WelcomeHero } from "@/ui/welcome-hero";
+import { Stage } from "@/ui/home-stage";
+import { greeting } from "@/lib/hero";
 import { getSession } from "@/core/session";
 import { isReal, moneyScope, notTestSchool, sinceLive } from "@/core/money-scope";
 import { paystackMode } from "@/lib/paystack";
@@ -38,9 +39,8 @@ export default async function Overview() {
 
   const me = await getSession();
   return (
-    <div>
-      <WelcomeHero role="platform" name={me?.user.name ?? "there"} title="SchoolSpec at a glance"
-        line="Schools, money and what needs attention today." />
+    <Stage role="platform" title={`${greeting()}, ${(me?.user.name ?? "there").split(" ")[0]}`}
+      line="Schools, money and what needs attention today.">
       <MoneyModeBanner live={scope.liveSince} tests={scope.testIds.size} />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Active schools" value={active.length} />
@@ -114,7 +114,7 @@ export default async function Overview() {
           </Card>
         </div>
       </div>
-    </div>
+    </Stage>
   );
 }
 

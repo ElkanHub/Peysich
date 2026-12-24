@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LifeBuoy, X, ChevronDown } from "lucide-react";
@@ -12,17 +12,41 @@ type ForPage = typeof import("./steps").forPage;
  *  not on every page load. */
 let forPage: ForPage | null = null;
 
-/** The one button that is on EVERY page, in the same place, in the school's
- *  colour: "Show me how". It drops down only the steps that belong to the
- *  page you are on. At the bottom, the way to every step, top to bottom. */
-export function HowToButton({ role }: { role: string }) {
+/** Opens the page's own steps from anywhere: the top bar on a desktop, the
+ *  words under the heading on a phone. */
+export function HowToButton() {
+  return (
+    <button type="button" onClick={openHowTo} aria-haspopup="dialog"
+      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card pl-3 pr-3.5 text-[14px] font-semibold shadow-[var(--shadow-sm)] transition-colors hover:bg-muted">
+      <LifeBuoy size={16} className="text-primary" /> Show me how
+    </button>
+  );
+}
+export const openHowTo = () => window.dispatchEvent(new Event("schoolspec:howto"));
+
+/** Under every page heading on a phone, in the same place: what is this page, how do I use it. */
+export function HowToWords() {
+  return (
+    <button type="button" onClick={openHowTo} className="-my-1.5 inline-flex min-h-8 items-center gap-1 whitespace-nowrap py-1.5 text-[14px] font-medium text-primary lg:hidden print:hidden">
+      <LifeBuoy size={14} /> Show me how
+    </button>
+  );
+}
+
+/** The panel itself, once per app: only the steps that belong to the page you
+ *  are on, and at the bottom the way to every step. */
+export function HowToPanel({ role }: { role: string }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(!!forPage);
   const sections: Section[] = loaded && forPage ? forPage(role, pathname) : [];
 
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener("schoolspec:howto", show);
+    return () => window.removeEventListener("schoolspec:howto", show);
+  }, []);
   useEffect(() => {
     if (!open) return;
     if (!forPage) import("./steps").then((m) => { forPage = m.forPage; setLoaded(true); });
@@ -34,22 +58,15 @@ export function HowToButton({ role }: { role: string }) {
   const [seenPath, setSeenPath] = useState(pathname);
   if (seenPath !== pathname) { setSeenPath(pathname); setOpen(false); setOpenId(null); }
 
-  if (role === "platform_admin") return null;
+  if (role === "platform_admin" || !open) return null;
   const items = sections.flatMap((s) => s.items);
   const first = sections[0];
 
   return (
-    <div className="relative shrink-0" ref={box}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"
-        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary pl-3 pr-3.5 text-[14px] font-semibold text-primary-foreground shadow-[var(--shadow-sm)] transition-colors hover:bg-brand-strong">
-        <LifeBuoy size={16} /> Show me how
-      </button>
-
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40 bg-black/30 lg:bg-transparent" onClick={() => setOpen(false)} />
+        <div className="print:hidden">
+          <div className="fixed inset-0 z-[60] bg-ink/50 lg:bg-transparent" onClick={() => setOpen(false)} />
           <div role="dialog" aria-label="How to do things on this page"
-            className="fixed inset-x-3 top-[calc(3.25rem+var(--sat)+3.5rem)] z-50 max-h-[calc(100dvh-8rem)] overflow-y-auto rounded-2xl border border-border bg-card shadow-[var(--shadow-lg)] lg:absolute lg:inset-x-auto lg:right-0 lg:top-[calc(100%+8px)] lg:w-[460px]">
+            className="sheet-up fixed inset-x-0 bottom-0 z-[60] max-h-[85dvh] overflow-y-auto rounded-t-2xl bg-card pb-[var(--sab)] shadow-[var(--shadow-lg)] lg:inset-x-auto lg:bottom-auto lg:right-8 lg:top-14 lg:max-h-[calc(100dvh-6rem)] lg:w-[460px] lg:rounded-2xl lg:border lg:border-border">
             <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
               <p className="text-[15px] font-bold">On this page</p>
               <button type="button" onClick={() => setOpen(false)} aria-label="Close"
@@ -77,9 +94,7 @@ export function HowToButton({ role }: { role: string }) {
               </button>
             </div>
           </div>
-        </>
-      )}
-    </div>
+        </div>
   );
 }
 

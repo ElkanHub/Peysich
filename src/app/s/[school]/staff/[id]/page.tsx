@@ -1,3 +1,6 @@
+import { Phone } from "lucide-react";
+import { fmtDate } from "@/lib/day";
+import { Facts, Fold, PersonHeader } from "@/ui/person";
 import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
@@ -7,7 +10,7 @@ import { staff, subjects, staffTeaching } from "@/db/schema";
 import { getStructure } from "@/core/academics";
 import { requireSchool } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
-import { Card, Field, Badge, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Card, Field, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { ResetPasswordButton } from "@/ui/issue-login";
 import { StaffLoginButton } from "../login-button";
 import { SubmitButton } from "@/ui/feedback";
@@ -20,10 +23,10 @@ import { updateStaffCard, markStaffLeft, reinstateStaff } from "../staff-actions
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const TYPE_LABEL: Record<string, string> = { teaching: "Teacher", admin: "Office", support: "Support" };
 const ROLE_LABEL: Record<string, string> = {
-  teacher: "Their classes — registers, score sheets, homework",
-  bursar: "Fees, students and parents (bursar)",
-  admin: "Everything (full admin)",
-  none: "Nothing — no login",
+  teacher: "Their own classes",
+  bursar: "Fees, students and parents",
+  admin: "Everything",
+  none: "Nothing, no login",
 };
 
 /** THE STAFF FILE — one employee, everything HR keeps: personal, contract,
@@ -68,34 +71,18 @@ export default async function StaffFile({ params }: {
 
   return (
     <div className="max-w-3xl">
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft text-lg font-semibold text-primary">
-            {photoUrl
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={photoUrl} alt="" className="h-full w-full object-cover" />
-              : initials}
-          </span>
-          <div>
-            <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{s.name}</h1>
-            <p className="mt-0.5 text-[14px] text-muted-foreground">
-              {s.staffNo ?? "—"} · {s.designation ?? TYPE_LABEL[s.staffType]}
-              <span className="ml-2"><Badge tone={s.status === "active" ? "success" : "default"}>{s.status}</Badge></span>
-              <span className="ml-1.5"><Badge tone={teaching ? "brand" : "default"}>{TYPE_LABEL[s.staffType]}</Badge></span>
-            </p>
-          </div>
-        </div>
-        {teaching && s.status === "active" && (
-          <Link href="/staff/allocations" className={btnCls + " shrink-0"}>Classes they teach</Link>
-        )}
-      </div>
+      <PersonHeader name={s.name} photoUrl={photoUrl} sub={[s.designation ?? TYPE_LABEL[s.staffType], s.staffNo, s.status === "active" ? null : "Left the school"].filter(Boolean).join(" · ")}
+        actions={<>
+          {s.phone && <a href={`tel:${s.phone.replace(/\s/g, "")}`} className={btnCls}><Phone size={16} /> Call</a>}
+          {teaching && s.status === "active" && <Link href="/staff/allocations" className={btnGhostCls}>What they teach</Link>}
+        </>} />
 
       {s.status === "left" && (
         <div className="mb-5 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
-          <p className="font-medium">Left the school on {s.exitDate}{s.exitNote ? ` — ${s.exitNote}` : ""}</p>
+          <p className="font-medium">Left on {fmtDate(s.exitDate, { year: true })}{s.exitNote ? `. ${s.exitNote}` : ""}</p>
           <form action={reinstateStaff.bind(null, slug, id)} className="mt-1.5">
             <SubmitButton className="text-[14px] font-medium text-primary underline-offset-2 hover:underline">
-              Reinstate (recorded in error / re-hired)
+              Bring them back
             </SubmitButton>
           </form>
         </div>
@@ -103,31 +90,22 @@ export default async function StaffFile({ params }: {
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
-          <h2 className="font-semibold">Personal & contact</h2>
-          <form action={save("personal")} className="mt-3 grid grid-cols-2 gap-2.5">
-            <Field label="Full name"><input name="name" defaultValue={s.name} required className={inputCls} /></Field>
-            <Field label="Phone"><input name="phone" defaultValue={s.phone ?? ""} className={inputCls} /></Field>
-            <Field label="Email"><input name="email" type="email" defaultValue={s.email ?? ""} className={inputCls} /></Field>
-            <Field label="Date of birth"><input name="dob" type="date" defaultValue={s.dob ?? ""} className={inputCls} /></Field>
-            <Field label="Nationality"><input name="nationality" defaultValue={s.nationality ?? ""} className={inputCls} /></Field>
-            <Field label="National ID"><input name="idNumber" defaultValue={s.idNumber ?? ""} className={inputCls} /></Field>
-            <Field label="Address"><input name="address" defaultValue={s.address ?? ""} className={inputCls} /></Field>
-            <div />
-            <Field label="Emergency name"><input name="emergencyName" defaultValue={s.emergencyName ?? ""} className={inputCls} /></Field>
-            <Field label="Emergency phone"><input name="emergencyPhone" defaultValue={s.emergencyPhone ?? ""} className={inputCls} /></Field>
-            <SubmitButton className={btnGhostCls + " col-span-2"} pendingText="Saving…">Save</SubmitButton>
-          </form>
+          <h2 className="text-[16px] font-semibold">About {s.name.split(" ")[0]}</h2>
+          <Facts missing="Add them below when you have them." rows={[
+            ["Phone", s.phone], ["Email", s.email], ["Date of birth", s.dob ? fmtDate(s.dob, { year: true }) : null], ["Joined", s.joinedOn ? fmtDate(s.joinedOn, { year: true }) : null],
+            ["Qualification", teaching ? s.qualification : undefined], ["Emergency contact", [s.emergencyName, s.emergencyPhone].filter(Boolean).join(", ")],
+          ]} />
         </Card>
 
         <div className="space-y-4">
           <Card>
             <h2 className="font-semibold">Login</h2>
             <p className="mt-0.5 text-[13px] text-muted-foreground">
-              {s.userId ? "They can sign in." : s.staffRole === "none" ? "No login — their record still lives here." : "No login yet."}
+              {s.userId ? "They can sign in and use the app." : s.staffRole === "none" ? "They do not need a login." : "No login yet."}
             </p>
             {s.userId ? (
               <div className="mt-2.5 flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Opens: {ROLE_LABEL[s.staffRole] ?? s.staffRole}</span>
+                <span className="text-muted-foreground">Can open: {ROLE_LABEL[s.staffRole] ?? s.staffRole}</span>
                 <ResetPasswordButton slug={slug} kind="staff" id={s.id} />
               </div>
             ) : (
@@ -149,9 +127,9 @@ export default async function StaffFile({ params }: {
           {teaching && (
             <Card>
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold">Teaching load</h2>
+                <h2 className="font-semibold">Teaches</h2>
                 <span className="text-[14px] text-muted-foreground" data-nums="">
-                  {allocations.length} class-subject{allocations.length === 1 ? "" : "s"} · {Number(periods.n)} periods/week
+                  {Number(periods.n)} lessons a week
                 </span>
               </div>
               <dl className="mt-2.5 space-y-1.5 text-sm">
@@ -160,25 +138,39 @@ export default async function StaffFile({ params }: {
                   <dd className="text-right">{homeClasses.length ? homeClasses.map((c) => c.name).join(", ") : "—"}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="shrink-0 text-muted-foreground">Subject teaching</dt>
+                  <dt className="shrink-0 text-muted-foreground">Subjects</dt>
                   <dd className="text-right">
                     {allocations.length
-                      ? allocations.map((a) => `${a.subjectName} — ${a.className}`).join(";  ")
+                      ? allocations.map((a) => `${a.subjectName} (${a.className})`).join(", ")
                       : <span className="text-muted-foreground">None yet</span>}
                   </dd>
                 </div>
               </dl>
               <Link href="/staff/allocations" className="mt-2.5 inline-block text-[14px] font-medium text-primary">
-                Classes they teach →
+                Change what they teach →
               </Link>
             </Card>
           )}
         </div>
 
         <Card className="md:col-span-2">
-          <h2 className="font-semibold">Add more details</h2>
-          <p className="mt-0.5 text-[14px] text-muted-foreground">Open a group when you have the information. Nothing here is required.</p>
-          <div className="mt-2">
+          <h2 className="text-[16px] font-semibold">Add or change details</h2>
+          <div className="mt-1">
+            <Group title="Name, phone and contact">
+          <form action={save("personal")} className="mt-3 grid grid-cols-2 gap-2.5">
+            <Field label="Full name"><input name="name" defaultValue={s.name} required className={inputCls} /></Field>
+            <Field label="Phone"><input name="phone" defaultValue={s.phone ?? ""} className={inputCls} /></Field>
+            <Field label="Email"><input name="email" type="email" defaultValue={s.email ?? ""} className={inputCls} /></Field>
+            <Field label="Date of birth"><input name="dob" type="date" defaultValue={s.dob ?? ""} className={inputCls} /></Field>
+            <Field label="Nationality"><input name="nationality" defaultValue={s.nationality ?? ""} className={inputCls} /></Field>
+            <Field label="National ID"><input name="idNumber" defaultValue={s.idNumber ?? ""} className={inputCls} /></Field>
+            <Field label="Address"><input name="address" defaultValue={s.address ?? ""} className={inputCls} /></Field>
+            <div />
+            <Field label="Emergency name"><input name="emergencyName" defaultValue={s.emergencyName ?? ""} className={inputCls} /></Field>
+            <Field label="Emergency phone"><input name="emergencyPhone" defaultValue={s.emergencyPhone ?? ""} className={inputCls} /></Field>
+            <SubmitButton className={btnGhostCls + " col-span-2"} pendingText="Saving…">Save</SubmitButton>
+          </form>
+            </Group>
             <Group title="Employment">
               <form action={save("employment")} className="grid grid-cols-2 gap-2.5">
                 <Field label="Employee ID"><input name="staffNo" defaultValue={s.staffNo ?? ""} className={inputCls} /></Field>
@@ -268,11 +260,8 @@ export default async function StaffFile({ params }: {
         </Card>
 
         {s.status === "active" && (
-          <Card className="md:col-span-2">
-            <h2 className="font-semibold text-danger">Leaving</h2>
-            <p className="mt-0.5 text-[14px] text-muted-foreground">
-              Marks the record as left (never deleted) and frees their class-teacher seat and every subject. You can undo it from the toast.
-            </p>
+          <Card className="py-1 md:col-span-2"><Fold title={<span className="text-danger">{s.name.split(" ")[0]} is leaving the school</span>}>
+            <p className="text-[14.5px] text-muted-foreground">Their record is kept, and their classes and subjects become free for someone else. You can undo it.</p>
             <form action={markStaffLeft.bind(null, slug, id)} className="mt-3 grid grid-cols-2 gap-2.5">
               <Field label="Last working day">
                 <input name="exitDate" type="date" defaultValue={schoolToday(school)} className={inputCls} />
@@ -282,20 +271,11 @@ export default async function StaffFile({ params }: {
                 Mark as left
               </SubmitButton>
             </form>
-          </Card>
+          </Fold></Card>
         )}
       </div>
     </div>
   );
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <details className="group border-b border-border last:border-b-0">
-      <summary className="flex cursor-pointer items-center justify-between py-3 text-[15px] font-medium">
-        {title}<span className="text-muted-foreground transition-transform group-open:rotate-90">›</span>
-      </summary>
-      <div className="pb-4">{children}</div>
-    </details>
-  );
-}
+const Group = Fold;

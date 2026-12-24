@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/day";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
@@ -57,7 +58,7 @@ export default async function OfferLetter({ params }: {
         </div>
 
         <p className="mt-5 text-right text-[12px] text-neutral-600" data-nums="">
-          {a.offerAt.toISOString().slice(0, 10)}
+          {fmtDate(a.offerAt, { year: true })}
         </p>
         <p className="mt-4 text-center text-[13px] font-bold uppercase tracking-[0.14em]" style={{ color }}>
           Offer of Admission

@@ -1,3 +1,4 @@
+import { ByClass, type ClassRow } from "./by-class";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { staff, staffTeaching } from "@/db/schema";
@@ -5,7 +6,7 @@ import { requireSchool } from "@/core/school-context";
 import { getStructure, SECTION_LABELS, type Section } from "@/core/academics";
 import { Card, PageHeader, Badge } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
-import { setAllocation, setFormMaster } from "../staff-actions";
+import { chooseTeacher, setAllocation, setFormMaster } from "../staff-actions";
 import { AllocationMatrix, type MatrixCell, type MatrixColumn } from "./matrix";
 
 /** Teacher identity colors — CVD-checked base set, cycled deterministically. */
@@ -90,20 +91,31 @@ export default async function Allocations({ params }: { params: Promise<{ school
   const issues = S.allocationIssues();
   const pins = [...S.pins.entries()];
 
+  const byClass: ClassRow[] = ordered.map((c) => {
+    const ct = S.modeBySection.get(S.sectionOfClass(c)) === "class_teacher";
+    const subs = ct ? [] : subjects.filter((s) => !("off" in cells[`${s.id}|${c.id}`] && (cells[`${s.id}|${c.id}`] as { off?: true }).off));
+    const slots: ClassRow["slots"] = ct
+      ? [{ key: "class", label: "Class teacher (takes every subject)", teacherId: c.classTeacherId ?? "", save: chooseTeacher.bind(null, slug, c.id, "class") }]
+      : [{ key: "register", label: "Marks the register and signs the report card", teacherId: S.formMasterOf(c.id) ?? "", save: chooseTeacher.bind(null, slug, c.id, "register") },
+        ...subs.map((s) => ({ key: s.id, label: s.name, teacherId: S.teacherFor(c.id, s.id) ?? "", save: chooseTeacher.bind(null, slug, c.id, { subjectId: s.id }) }))];
+    return { id: c.id, name: c.name, gaps: slots.filter((s) => !s.teacherId).length, hint: ct ? teacherName(c.classTeacherId) ?? "" : `${teacherName(S.formMasterOf(c.id)) ?? "No class teacher"} · ${subs.length} subjects`, slots };
+  });
+
   return (
     <div className="max-w-6xl">
-      <PageHeader title="Teaching & allocations"
-        sub="One grid, whole school — drag a teacher in once and the timetable, registers and score sheets follow." />
+      <PageHeader title="Who teaches what" back={{ href: "/staff", label: "Staff" }}
+        sub="Choose a teacher once. Registers, score sheets and the timetable follow." />
 
+      <div className="lg:hidden"><ByClass rows={byClass} teachers={teacherRows.map((x) => ({ id: x.id, name: x.name }))} /></div>
+      <div className="max-lg:hidden">
       <AllocationMatrix slug={slug} teachers={teachers} bands={bands}
         columns={columns} subjects={subjects} cells={cells} />
 
       {/* ═══ form masters ═══ */}
-      <h2 className="mb-2 mt-8 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Form masters</h2>
+      <h2 className="mb-2 mt-8 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Who marks the register</h2>
       <Card className="mb-6">
         <p className="mb-2 text-[13px] text-muted-foreground">
-          The responsible teacher of each class — register, report cards, &quot;my class&quot;. Class-teaching
-          classes default to their class teacher; subject-teaching classes appoint one.
+          The one teacher responsible for each class: they mark the register and sign the report cards.
         </p>
         <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
           {ordered.map((c) => {
@@ -199,6 +211,7 @@ export default async function Allocations({ params }: { params: Promise<{ school
           </details>
         )}
       </Card>
+      </div>
     </div>
   );
 }

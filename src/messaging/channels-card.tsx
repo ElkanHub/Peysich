@@ -17,6 +17,8 @@ export async function ChannelsCard({ slug, ownerKind, ownerId, back, mine }: {
       .where(and(eq(contactChannels.ownerKind, ownerKind), eq(contactChannels.ownerId, ownerId))),
     telegramLink(ownerKind, ownerId),
   ]);
+  // nothing to link to: say nothing rather than show a card that cannot be used
+  if (!c?.telegramChatId && !tg) return null;
   return (
     <Card>
       <div className="flex items-center gap-3">

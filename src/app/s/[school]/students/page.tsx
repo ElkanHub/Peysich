@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { students, classes } from "@/db/schema";
 import { requireSchool, getTeacherScope } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
-import { DataTable, Empty, PageHeader, Stat, StatStrip, Tr, Td, Badge, Row, RowList, btnGhostCls, btnCls } from "@/ui/kit";
+import { DataTable, Empty, PageHeader, SectionHead, Tr, Td, Badge, Row, RowList, btnGhostCls, btnCls } from "@/ui/kit";
 import { Pagination, SearchBox, Filters } from "@/ui/list-controls";
 import { PER_PAGE } from "@/lib/utils";
 import { discardAdmission } from "./new/actions";
@@ -70,7 +70,6 @@ export default async function Students({ params, searchParams }: {
   ]);
 
   const tally = (st: string) => mix.filter((m) => m.status === st).reduce((a, m) => a + Number(m.n), 0);
-  const activeN = tally("active");
   const boarderN = mix.filter((m) => m.status === "active" && m.boarding).reduce((a, m) => a + Number(m.n), 0);
 
   // photo thumbnails: presigned straight from R2 (no Vercel egress), lazy-loaded
@@ -81,7 +80,7 @@ export default async function Students({ params, searchParams }: {
 
   return (
     <div>
-      <PageHeader title={isAdmin ? "Students" : "My students"} sub={status === "all" ? `${count} past and present` : `${count} ${status}`}
+      <PageHeader title={isAdmin ? "Students" : "My students"} sub={status === "all" ? `${count} children, past and present.` : status === "active" ? `${Number(count).toLocaleString("en-GB")} children${boarderN && isAdmin ? `, ${boarderN} boarding` : ""}.` : `${count} ${status === "alumni" ? "finished school" : "left"}.`}
         action={isAdmin ? { href: "/students/new", label: "Add a student" } : undefined} />
 
       {/* after an import: the rows that did not go in, straight from the URL */}
@@ -95,24 +94,6 @@ export default async function Students({ params, searchParams }: {
             {sp.issues.split("\n").map((line, i) => <li key={i}>{line}</li>)}
           </ul>
           <p className="mt-1.5 text-[13px] text-muted-foreground">Students already imported are skipped by admission number, so re-uploading the whole sheet is safe.</p>
-        </div>
-      )}
-
-      {/* data at a glance + the actions an office actually reaches for */}
-      {isAdmin && (
-        <StatStrip>
-          <Stat label="Active students" value={String(activeN)} />
-          <Stat label="Boarders / day" value={`${boarderN} / ${activeN - boarderN}`} />
-          <Stat label="Admissions in progress" value={String(drafts.length)} tone={drafts.length ? "warning" : undefined} />
-          <Stat label="Alumni" value={String(tally("alumni"))} />
-        </StatStrip>
-      )}
-      {isAdmin && (
-        <div className="chip-row mb-4 flex flex-wrap gap-2">
-          <Link href="/students/import" className={btnGhostCls}>Import from a sheet</Link>
-          <Link href="/admissions" className={btnGhostCls}>Admissions</Link>
-          <Link href="/settings/promotion" className={btnGhostCls}>Year-end promotion</Link>
-          <Link href="/settings" className={btnGhostCls}>Classes & rooms</Link>
         </div>
       )}
 
@@ -197,6 +178,17 @@ export default async function Students({ params, searchParams }: {
         </div>
       </>)}
       <Pagination page={page} count={Number(count)} />
+      {isAdmin && count > 0 && !sp.search && (
+        <>
+          <SectionHead title="More" />
+          <RowList>
+            <Row href="/students/import" title="Import from Excel" sub="Add many children at once" />
+            <Row href="/settings?s=classes" title="Classes" sub="Add, rename, and give each a room" />
+            <Row href="/students?status=alumni" title="Past students" sub={`${tally("alumni")} finished school`} />
+            <Row href="/settings/promotion" title="Close the year" sub="Move every class up" />
+          </RowList>
+        </>
+      )}
     </div>
   );
 }

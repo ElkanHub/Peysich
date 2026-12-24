@@ -36,11 +36,14 @@ type Step = {
 const SCRIPTS: Record<string, Step[]> = {
   admin: [
     { nav: "Home", title: "Home: the school at a glance",
-      body: "Which registers are marked, money in and still owed, and which score sheets are still missing — with a Remind button beside each. Until setup is finished, Home is a checklist that ticks itself.",
-      callout: { label: "Scores still missing · Remind the teacher", kind: "cards" } },
+      body: "“Needs you today” is the short list of what is waiting: a register not marked, scores not in. Tap a line to do it. While the school is new, Home shows the next setup step instead.",
+      callout: { label: "Needs you today · 3 registers not marked", kind: "list" } },
+    { nav: "Home", title: "Search finds anything", path: "Search, at the top of every page",
+      body: "Type a child's name, a parent, a teacher, or what you want to do, like “record a payment”. It is the quickest way to anywhere.",
+      callout: { label: "Search a name, or what you want to do", kind: "search" } },
     { nav: "School settings", title: "Setting up, in order", path: "Menu → School settings",
-      body: "Term dates first, then tick the classes you have (subjects are created for you), enter this term's fees, add your teachers, pick your colour and crest. The checklist on Home ticks each one as you go.",
-      callout: { label: "Classes · The school day · How marks become grades · People who help run the school", kind: "list" } },
+      body: "Term dates, classes, teachers, children, fees, then your crest. Home shows you the next one until they are done. After that, everything you can change is here, each on its own screen.",
+      callout: { label: "Term dates · Classes · Grades · Crest and colour", kind: "list" } },
     { nav: "Students", title: "Adding children", path: "Menu → Students → Add a student",
       body: "One screen, five things: first name, last name, boy or girl, class, and a parent's name and phone. Everything else waits under “Add more details” on the child's page. Whole school at once? Import from a sheet.",
       callout: { label: "Add a student · Import from a sheet", kind: "form" } },
@@ -54,17 +57,17 @@ const SCRIPTS: Record<string, Step[]> = {
       body: "The page says which classes are ready. One button sends the term's report cards to every parent; it asks first, names any class that is not fully marked, and locks the scores after. Tests can be sent early the same way.",
       callout: { label: "Send report cards to parents", kind: "button" } },
     { nav: "Announcements", title: "Reaching every parent", path: "Menu → Announcements",
-      body: "A notice goes to the app and shows a red number until it is read. Text all parents sends an SMS; it shows the count and the cost before you confirm.",
-      callout: { label: "Text all parents · 92 characters · 1 SMS each", kind: "form" } },
+      body: "A notice goes to the app and shows a red number until it is read. Message parents reaches everyone, free in the app and by SMS for the rest; it shows the cost before you send.",
+      callout: { label: "Message parents · Post a notice", kind: "form" } },
     { nav: "Timetable", title: "The week without clashes",
       body: "Tap an empty box, tap a subject; the panel moves to the next empty box. If a teacher is already somewhere else at that time, the box turns red and says where.",
       callout: { label: "Add · Sir Kwame is in JHS 1 then", kind: "cards" } },
     { nav: "Staff", title: "Teachers and who teaches what", path: "Menu → Staff",
-      body: "Add a teacher with a name, a phone and what they do; their login goes by SMS. “Who teaches which class” is where a class gets its class teacher, whose name and signature go on that class's papers.",
-      callout: { label: "Add staff · Who teaches which class", kind: "rows" } },
-    { footer: true, title: "Help, switching, signing out", path: "Menu → bottom",
-      body: "Stuck on any page? The Show me how button at the top lists that page's steps; How to do things in the menu has every step. Help opens this walk again. Switch account is for a person with two logins on one phone.",
-      callout: { label: "Help · Switch account · Sign out", kind: "banner" } },
+      body: "Add a teacher with a name, a phone and what they do; their login goes by SMS. “Who teaches what” is where a class gets its class teacher, whose name and signature go on that class's papers.",
+      callout: { label: "Add staff · Who teaches what", kind: "rows" } },
+    { footer: true, title: "Stuck, switching, signing out", path: "Menu, at the bottom",
+      body: "Stuck on any page? “Show me how”, under the page's name, lists that page's steps. How to do things in the menu has every step. Show me around opens this walk again. Switch account is for a person with two logins on one phone.",
+      callout: { label: "Show me around · Switch account · Sign out", kind: "banner" } },
   ],
   teacher: [
     { nav: "Home", title: "Your day, not paperwork",
@@ -74,17 +77,17 @@ const SCRIPTS: Record<string, Step[]> = {
       body: "Every child starts Present. Tap Absent or Late only for the exceptions, then Save. The button says how many parents will get an SMS. No signal? It saves on the phone and sends itself later.",
       callout: { label: "Present · Absent · Late   Save register · 3 absent", kind: "rows" } },
     { nav: "Scores", title: "Entering marks", path: "Scores tab, or Menu → Scores",
-      body: "Tap the class and subject. Start a test by saying what it was marked out of, then type marks down the column — Enter moves to the next pupil and every mark saves itself. Lock the test when it is complete.",
+      body: "Tap the class, then the subject. Say what the test was marked out of, then type each child's mark. Every mark saves itself. Lock the test when it is complete.",
       callout: { label: "This test was marked out of ___ · Start", kind: "form" } },
     { nav: "Homework", title: "Homework parents can see", path: "Homework tab",
-      body: "Type it, it is due tomorrow for the class you used last time, tap Give homework. Hand-ins arrive here with a Save mark button.",
+      body: "Type it, it is due tomorrow for the class you used last time, tap Give homework. Tap the homework later to tick who handed in.",
       callout: { label: "Give homework", kind: "button" } },
     { nav: "Announcements", title: "Telling your class something", path: "Menu → Announcements",
       body: "Write a notice; it goes to the parents of your class and shows a red number until they read it.",
       callout: { label: "Write a notice", kind: "form" } },
-    { footer: true, title: "Your signature, and Help", path: "Menu → My account",
-      body: "Draw your signature once under My account and it goes on every report card you sign. Stuck on any page? Show me how at the top lists that page's steps. Switch account is for a teacher who is also a parent.",
-      callout: { label: "Help · Switch account · Sign out", kind: "banner" } },
+    { footer: true, title: "Your signature, and when you are stuck", path: "Menu → My account",
+      body: "Draw your signature once under My account and it goes on every report card you sign. Stuck on any page? Show me how, under the page's name, lists its steps. Switch account is for a teacher who is also a parent.",
+      callout: { label: "Show me around · Switch account · Sign out", kind: "banner" } },
   ],
   parent: [
     { nav: "Home", title: "Your children, on one card each", path: "My children tab",
@@ -99,9 +102,9 @@ const SCRIPTS: Record<string, Step[]> = {
     { nav: "Announcements", title: "Notices from the school", path: "Notices tab",
       body: "A red number means something is unread. Tap Seen at the bottom once you have read it. Report cards and test results appear on your child's page the moment the school sends them.",
       callout: { label: "Seen", kind: "list" } },
-    { footer: true, title: "Help, and two accounts on one phone", path: "Menu → bottom",
-      body: "Stuck? Show me how at the top of any page lists its steps. Help opens this walk again. If you are also a teacher here, Switch account moves between the two without typing your name again.",
-      callout: { label: "Help · Switch account · Sign out", kind: "banner" } },
+    { footer: true, title: "When you are stuck, and two accounts on one phone", path: "Menu, at the bottom",
+      body: "Stuck? Show me how, under the page's name, lists its steps. Show me around opens this walk again. If you are also a teacher here, Switch account moves between the two without typing your name again.",
+      callout: { label: "Show me around · Switch account · Sign out", kind: "banner" } },
   ],
   student: [
     { nav: "Home", title: "Today", path: "Today tab",
@@ -111,8 +114,8 @@ const SCRIPTS: Record<string, Step[]> = {
       body: "Tap the homework, take a photo of your work or choose a file, wait for “Photo attached ✓”, then Hand in. It stays grey until something is attached, so nothing is handed in empty.",
       callout: { label: "Take a photo of your work · Hand in", kind: "form" } },
     { nav: "Home", title: "Results", path: "Results tab",
-      body: "When the school sends a test or the term's report card, it shows up under My results, subject by subject, with the teacher's comment.",
-      callout: { label: "My results this term →", kind: "list" } },
+      body: "When the school sends a test or the term's report card, it shows up here, subject by subject, with the teacher's comment.",
+      callout: { label: "Term 1 report card · Maths test", kind: "list" } },
     { nav: "Announcements", title: "Notices", path: "Menu → Announcements",
       body: "What the school has said. Read it here so nobody has to chase you.",
       callout: { label: "Seen", kind: "list" } },
@@ -217,7 +220,7 @@ function Menu({ items, lit, footerLit, compact }: { items: NavEntry[]; lit?: str
         footerLit && "rounded-md ring-2 ring-primary")}>
         <span className="flex items-center gap-1"><LogOut size={8} /> Sign out</span>
         <span className="flex items-center gap-1"><ArrowLeftRight size={8} /> Switch account</span>
-        <span className="flex items-center gap-1"><HelpCircle size={8} /> Help</span>
+        <span className="flex items-center gap-1"><HelpCircle size={8} /> Show me around</span>
         <span>Dark</span>
       </div>
     </div>
@@ -358,7 +361,7 @@ export function ProductTour({ role, schoolName, items }: { role: string; schoolN
               <h2 className="mt-4 text-[22px] font-bold leading-snug">Welcome to {schoolName}</h2>
               <p className="mt-2 text-[16px] leading-relaxed text-muted-foreground">
                 {steps.length} short stops show where everything is and how to get there. The picture on the
-                {mobile ? " top" : " left"} is your own menu. Stop any time; <b>Help</b> at the bottom of the menu brings this back.
+                {mobile ? " top" : " left"} is your own menu. Stop any time; <b>Show me around</b> at the bottom of the menu brings this back.
               </p>
             </>
           ) : (

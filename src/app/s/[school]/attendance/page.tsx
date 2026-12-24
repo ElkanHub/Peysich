@@ -131,7 +131,7 @@ export default async function Attendance({ params }: { params: Promise<{ school:
         <h2 className="mb-3 text-sm font-semibold">My register{homerooms.length === 1 ? "" : "s"}</h2>
         {homerooms.length === 0 && (
           <Empty title="You are not a class teacher"
-            hint="Attendance is marked by the class teacher (JHS). If that should be you, ask your admin to assign you on Teaching & allocations." />
+            hint="The class teacher marks attendance. If that should be you, ask the head to make you a class teacher." />
         )}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {homerooms.map((c) => {

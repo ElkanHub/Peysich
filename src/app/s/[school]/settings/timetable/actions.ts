@@ -27,14 +27,14 @@ export async function setSectionMode(slug: string, f: FormData) {
   await db.update(sectionConfig).set({ mode })
     .where(and(eq(sectionConfig.schoolId, school.id), eq(sectionConfig.section, section)));
   revalidatePath(back); revalidatePath("/timetable");
-  redirect(`${back}?s=${section}&flash=saved`);
+  redirect(`${back}?s=${section}&v=how&flash=saved`);
 }
 
 export async function addSlot(slug: string, f: FormData) {
   const { school } = await requireModule(slug, "timetable", ["admin"]);
   const section = asSection(f.get("section"));
   const startMin = toMin(String(f.get("start"))), endMin = toMin(String(f.get("end")));
-  if (endMin <= startMin) redirect(`${back}?s=${section}&err=times`);
+  if (endMin <= startMin) redirect(`${back}?s=${section}&v=day&err=times`);
   await db.insert(periodSlots).values({
     id: uid(), schoolId: school.id, section,
     name: String(f.get("name") || "Period").trim(),
@@ -42,21 +42,21 @@ export async function addSlot(slug: string, f: FormData) {
     startMin, endMin, sortOrder: 99,
   });
   revalidatePath(back); revalidatePath("/timetable");
-  redirect(`${back}?s=${section}&flash=saved`);
+  redirect(`${back}?s=${section}&v=day&flash=saved`);
 }
 
 export async function saveSlot(slug: string, slotId: string, f: FormData) {
   const { school } = await requireModule(slug, "timetable", ["admin"]);
   const section = asSection(f.get("section"));
   const startMin = toMin(String(f.get("start"))), endMin = toMin(String(f.get("end")));
-  if (endMin <= startMin) redirect(`${back}?s=${section}&err=times`);
+  if (endMin <= startMin) redirect(`${back}?s=${section}&v=day&err=times`);
   await db.update(periodSlots).set({
     name: String(f.get("name") || "Period").trim(),
     kind: String(f.get("kind") || "teaching"),
     startMin, endMin,
   }).where(and(eq(periodSlots.id, slotId), eq(periodSlots.schoolId, school.id)));
   revalidatePath(back); revalidatePath("/timetable");
-  redirect(`${back}?s=${section}&flash=saved`);
+  redirect(`${back}?s=${section}&v=day&flash=saved`);
 }
 
 /** Removing a period also clears any lessons placed in it (FK cascade) —
@@ -66,7 +66,7 @@ export async function deleteSlot(slug: string, slotId: string, section: string) 
   await db.delete(periodSlots)
     .where(and(eq(periodSlots.id, slotId), eq(periodSlots.schoolId, school.id)));
   revalidatePath(back); revalidatePath("/timetable");
-  redirect(`${back}?s=${section}&flash=done`);
+  redirect(`${back}?s=${section}&v=day&flash=done`);
 }
 
 /** The section's subject set — what every class in it inherits. */
@@ -83,7 +83,7 @@ export async function saveSectionSubjects(slug: string, f: FormData) {
   }
   revalidatePath(back); revalidatePath("/timetable"); revalidatePath("/assessment");
   revalidatePath("/staff/allocations");
-  redirect(`${back}?s=${section}&flash=saved`);
+  redirect(`${back}?s=${section}&v=subjects&flash=saved`);
 }
 
 /** One class deviating from its section: the checkboxes describe the class's
@@ -112,5 +112,5 @@ export async function saveClassDeviation(slug: string, classId: string, f: FormD
   if (rows.length) await db.insert(classSubjectOverrides).values(rows);
   revalidatePath(back); revalidatePath("/timetable"); revalidatePath("/assessment");
   revalidatePath("/staff/allocations");
-  redirect(`${back}?s=${section}&cls=${classId}&flash=saved`);
+  redirect(`${back}?s=${section}&v=subjects&cls=${classId}&flash=saved`);
 }

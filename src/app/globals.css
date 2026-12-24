@@ -345,3 +345,36 @@ a:has(> [data-pending]) { opacity: .5; }
 
 /* white chips keep the seed itself, whatever the theme */
 .dark .bg-white.text-primary { color: var(--primary); }
+
+/* ── Home: the photograph behind, the work on top (ui/home-stage.tsx) ──────
+   The fade is tied to the scroll itself, no script. A browser without scroll
+   timelines still reads well: the sheet is opaque and slides over the picture. */
+@keyframes photo-away { to { opacity: 0; transform: translateY(-28px) scale(1.05); } }
+@keyframes hello-away { to { opacity: 0; } }
+@keyframes bar-fill { from { background-color: transparent; } to { background-color: var(--ink); } }
+@supports (animation-timeline: scroll()) {
+  .home-photo { animation: photo-away linear both; animation-timeline: scroll(root); animation-range: 0 260px; }
+  .home-hello { animation: hello-away linear both; animation-timeline: scroll(root); animation-range: 40px 190px; }
+  :root:has(.home-photo) .bar-over-photo { animation: bar-fill linear both; animation-timeline: scroll(root); animation-range: 30px 150px; }
+}
+@supports not (animation-timeline: scroll()) { .home-photo { position: absolute; } }
+@media (prefers-reduced-motion: reduce) { @keyframes photo-away { to { opacity: 0; } } }
+
+/* a panel that rises from the bottom of a phone, where the thumb is */
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
+.sheet-up { animation: sheet-up .2s cubic-bezier(.32,.72,0,1); }
+@media (prefers-reduced-motion: reduce) { .sheet-up { animation: none; } }
+
+/* stats on a phone: one panel, a hairline between numbers, all of them in view */
+@media (width < 48rem) {
+  .stat-strip { gap: 1px; overflow: hidden; border-radius: var(--radius-lg); background: var(--border); box-shadow: var(--shadow-sm); }
+  .stat-strip > * { border-radius: 0; box-shadow: none; padding: 12px 14px; }
+  .stat-strip > a > * { height: 100%; border-radius: 0; box-shadow: none; padding: 0; }
+  .stat-strip > a { background: var(--card); }
+  .stat-strip > *, .stat-strip > a > * { background: var(--card); }
+  .stat-strip.grid-cols-2 > :last-child:nth-child(odd) { grid-column: span 2; }
+  .stat-strip .stat-label > span { display: none; }
+  .stat-strip .stat-value { margin-top: 6px; font-size: 21px; }
+  .stat-strip.grid-cols-3 > * { padding: 12px 10px; }
+  .stat-strip.grid-cols-3 .stat-value { font-size: 18px; }
+}

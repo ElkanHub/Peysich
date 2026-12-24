@@ -31,7 +31,7 @@ function putWithProgress(url: string, file: Blob, contentType: string, onPct: (p
     // a browser-side "error" on the direct PUT with the app online is the
     // bucket refusing the preflight (no CORS policy) — not the connection
     xhr.onerror = () => reject(new Error(navigator.onLine
-      ? "The file store is refusing uploads from this address. It needs a one-time setup step (the bucket's CORS policy) — see docs/CONNECTIONS.md §6, or ask SchoolSpec."
+      ? "The file store is refusing uploads from this address. Please tell SchoolSpec so we can fix it."
       : "You're offline — the upload needs a connection. Try again when you have one."));
     xhr.ontimeout = () => reject(new Error("Upload timed out — try again"));
     xhr.send(file);

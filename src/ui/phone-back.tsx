@@ -13,7 +13,8 @@ export function PhoneBack({ to }: { /** the level above, when it is not the modu
   let base = "";
   if (parts[0] === "s" && parts.length >= 2) { base = `/${parts[0]}/${parts[1]}`; parts = parts.slice(2); }
   else if (parts[0] === "platform") { base = "/platform"; parts = parts.slice(1); }
-  if (parts.length === 0) return null;
+  // a page the menu or a tab opens has no level above it: Home is always one tap away below
+  if (parts.length === 0 || (parts.length === 1 && !to)) return null;
   const href = to ?? (parts.length > 1 && parts[0] !== "children" /* a family's children are on Home */ ? `${base}/${parts[0]}` : (base || "/"));
   return (
     <Link href={href} aria-label="Back"

@@ -12,11 +12,15 @@ export async function postAnnouncement(slug: string, f: FormData) {
   const { school, user } = await requireModule(slug, "comms", ["admin", "teacher"]);
   const title = String(f.get("title"));
   const classId = String(f.get("classId") || "") || null;
+  const id = uid();
   await db.insert(announcements).values({
-    id: uid(), schoolId: school.id, title,
+    id, schoolId: school.id, title,
     body: String(f.get("body")), classId,
     createdBy: user.id,
   });
+  // whoever wrote it has read it: never show it back to them as news
+  const { announcementAcks } = await import("@/db/schema");
+  await db.insert(announcementAcks).values({ id: uid(), schoolId: school.id, announcementId: id, userId: user.id }).onConflictDoNothing();
   // phones that opted in hear it now — the class's people for a class notice,
   // the whole school otherwise; never the author
   const { pushToUsers, schoolAudience } = await import("@/lib/push");
@@ -123,5 +127,5 @@ export async function acknowledgeOne(slug: string, annId: string) {
     id: uid(), schoolId: school.id, announcementId: annId, userId: user.id,
   }).onConflictDoNothing();
   revalidatePath(`/comms`);
-  redirect(withFlash(`/comms`, "Acknowledged."));
+  redirect(withFlash(`/comms`, "Marked as seen."));
 }

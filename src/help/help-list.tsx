@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import type { Section } from "./steps";
 import { Steps } from "./how-to-button";
+import { Fold } from "@/ui/person";
 
 /** Every step for this person, top to bottom, with a search box that
  *  filters as you type. Each entry has an anchor (#id) so the "Show me
@@ -24,7 +25,7 @@ export function HelpList({ sections }: { sections: Section[] }) {
       </label>
 
       {!needle && (
-        <nav aria-label="Sections" className="mt-4 flex flex-wrap gap-2">
+        <nav aria-label="Sections" className="chip-row mt-4 flex flex-wrap gap-2">
           {sections.map((s) => (
             <a key={s.key} href={`#${s.key}`} className="rounded-full border border-border bg-card px-3.5 py-1.5 text-[14px] font-medium hover:bg-muted">{s.title}</a>
           ))}
@@ -34,15 +35,13 @@ export function HelpList({ sections }: { sections: Section[] }) {
       {shown.length === 0 && <p className="mt-8 text-[16px] text-muted-foreground">Nothing matches “{q}”. Try another word, or tap a section above.</p>}
 
       {shown.map((s) => (
-        <section key={s.key} id={s.key} className="mt-10 scroll-mt-24">
-          <h2 className="text-[22px] font-bold tracking-tight">{s.title}</h2>
-          <div className="mt-3 space-y-3">
+        <section key={s.key} id={s.key} className="mt-7 scroll-mt-24">
+          <h2 className="text-[17px] font-semibold">{s.title}</h2>
+          <div className="mt-2 rounded-lg bg-card px-4 shadow-[var(--shadow-sm)]">
             {s.items.map((it) => (
-              <article key={it.id} id={it.id} className="scroll-mt-24 rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-sm)]">
-                <h3 className="text-[18px] font-semibold leading-snug">{it.title}</h3>
-                <p className="mt-1 text-[15px] text-muted-foreground">{it.why}</p>
-                <Steps it={it} className="mt-3" />
-              </article>
+              <div key={it.id} id={it.id} className="scroll-mt-24">
+                <Fold title={it.title} hint={it.why} open={!!needle && shown.flatMap((x) => x.items).length <= 3}><Steps it={it} /></Fold>
+              </div>
             ))}
           </div>
         </section>

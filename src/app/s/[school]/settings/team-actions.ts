@@ -66,10 +66,10 @@ export async function addTeamMember(slug: string, f: FormData): Promise<AddMembe
 /** Change what an existing member can reach. */
 export async function updateMemberGrants(slug: string, userId: string, f: FormData) {
   const { school, user } = await requireFullAdmin(slug);
-  if (userId === user.id) redirect(`/settings?tab=team&err=selfgrant`);
+  if (userId === user.id) redirect(`/settings?s=people&err=selfgrant`);
   const [target] = await db.select().from(userTable).where(and(
     eq(userTable.id, userId), eq(userTable.schoolId, school.id), eq(userTable.role, "admin")));
-  if (!target) redirect(withFlash(`/settings?tab=team`, "That person is no longer on the team.", { error: true }));
+  if (!target) redirect(withFlash(`/settings?s=people`, "That person is no longer on the team.", { error: true }));
   const g = grantsFromForm(f);
   if (!g) {
     // promote to full admin — the grants row simply goes away
@@ -83,19 +83,19 @@ export async function updateMemberGrants(slug: string, userId: string, f: FormDa
       });
   }
   revalidatePath(`/settings`);
-  redirect(withFlash(`/settings?tab=team`, `${target.name}'s access updated.`));
+  redirect(withFlash(`/settings?s=people`, `${target.name}'s access updated.`));
 }
 
 /** Remove a member's login entirely (their records stay; the door closes). */
 export async function revokeTeamMember(slug: string, userId: string) {
   const { school, user } = await requireFullAdmin(slug);
-  if (userId === user.id) redirect(`/settings?tab=team&err=selfgrant`);
+  if (userId === user.id) redirect(`/settings?s=people&err=selfgrant`);
   // never remove the last full admin
   const admins = await db.select({ id: userTable.id }).from(userTable).where(and(
     eq(userTable.schoolId, school.id), eq(userTable.role, "admin"), ne(userTable.id, userId)));
-  if (!admins.length) redirect(`/settings?tab=team&err=lastadmin`);
+  if (!admins.length) redirect(`/settings?s=people&err=lastadmin`);
   await db.delete(userTable).where(and(
     eq(userTable.id, userId), eq(userTable.schoolId, school.id), eq(userTable.role, "admin")));
   revalidatePath(`/settings`);
-  redirect(withFlash(`/settings?tab=team`, "Login removed. Their records stay."));
+  redirect(withFlash(`/settings?s=people`, "Login removed. Their records stay."));
 }

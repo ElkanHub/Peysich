@@ -26,10 +26,7 @@ export default async function NewApplication({ params, searchParams }: {
   return (
     <div className="max-w-xl">
       <PageHeader title="New application"
-        sub="Only the starred fields are needed now — more guardians can be added on the file" />
-      <p className="-mt-3 mb-4">
-        <Link href="/admissions" className="text-[13.5px] font-medium text-primary">← Admissions desk</Link>
-      </p>
+        sub="Only the three starred answers are needed now." />
       {sp.err && ERR[sp.err] && (
         <p className="mb-4 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{ERR[sp.err]}</p>
       )}
@@ -42,14 +39,14 @@ export default async function NewApplication({ params, searchParams }: {
             </select>
           </Field>
           <Field label="Date of birth"><input name="dob" type="date" className={inputCls} /></Field>
-          <Field label="Sex">
+          <Field label="Boy or girl">
             <select name="sex" className={inputCls}>
               <option value="">—</option><option value="female">Female</option><option value="male">Male</option>
             </select>
           </Field>
-          <Field label="Guardian name"><input name="guardianName" className={inputCls} /></Field>
-          <Field label="Guardian phone *"><input name="guardianPhone" required className={inputCls} /></Field>
-          <Field label="Guardian email (offers go by email too)">
+          <Field label="Parent's name"><input name="guardianName" className={inputCls} /></Field>
+          <Field label="Parent's phone *"><input name="guardianPhone" required className={inputCls} /></Field>
+          <Field label="Parent's email">
             <input name="guardianEmail" type="email" className={inputCls} /></Field>
           <Field label="Relationship">
             <select name="relation" className={inputCls}>
@@ -59,11 +56,11 @@ export default async function NewApplication({ params, searchParams }: {
             </select>
           </Field>
           <Field label="Previous school"><input name="prevSchool" className={inputCls} /></Field>
-          <Field label="How they heard of us">
+          <Field label="How did they hear of you?">
             <input name="source" placeholder="e.g. church member referral" className={inputCls} />
           </Field>
           <SubmitButton className={btnCls + " sm:col-span-2"} pendingText="Saving…">
-            Add to the pipeline
+            Save application
           </SubmitButton>
         </form>
       </Card>

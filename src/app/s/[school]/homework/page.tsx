@@ -1,3 +1,4 @@
+import { Fold } from "@/ui/person";
 import { classDuring, classesDuring, rosterOf } from "@/core/placement";
 import { getViewingTerm, pickerTerms } from "@/core/terms";
 import { Filters, Pagination } from "@/ui/list-controls";
@@ -21,7 +22,7 @@ const dayWord = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en
 
 export default async function Homework({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ subject?: string; child?: string; c?: string; t?: string; page?: string }>;
+  searchParams: Promise<{ new?: string; subject?: string; child?: string; c?: string; t?: string; page?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
@@ -225,16 +226,24 @@ export default async function Homework({ params, searchParams }: {
 
     return (
       <div className="max-w-3xl">
-        <PageHeader title="Homework" sub={`Your classes: ${myCls.map((c) => c.name).join(", ")}`}
-          action={<span className="flex flex-wrap gap-2 max-sm:w-full">{picker}{term.writable && <a href="#set" className={btnCls + " h-10 md:hidden"}>Set homework</a>}</span>} />
+        <PageHeader title="Homework" sub="What you have set, and who has handed it in."
+          action={term.writable && !sp.new ? { href: "/homework?new=1", label: "Set homework" } : undefined} />
+        {term.writable && sp.new && <Card className="mb-5" id="set">
+          <h2 className="text-[17px] font-semibold">Set homework</h2>
+          <SetHomeworkForm action={createHomework.bind(null, slug)}
+            classes={myCls.map((c) => ({ id: c.id, name: c.name }))}
+            subjects={allSubs.map((s) => ({ id: s.id, name: s.name }))}
+            pairs={pairs} defaultClassId={defaultClassId} defaultDue={tomorrow} />
+        </Card>}
+        <div className="mb-4">{picker}</div>
         {rows.length === 0 ? (
           <Empty art="empty-homework" title="Nothing set yet"
-            hint={term.writable ? "Set homework below and parents hear about it tonight." : `Nothing was set in ${term.name}, ${term.year.name}.`} />
+            hint={term.writable ? "Set the first one and parents hear about it tonight." : `Nothing was set in ${term.name}, ${term.year.name}.`} />
         ) : (<>
           <RowList className="md:hidden">
             {rows.map((r) => (
               <Row key={r.id} href={`/homework/${r.id}`}
-                lead={<span className="flex h-10 w-10 flex-col items-center justify-center rounded-lg bg-muted font-mono text-[10px] font-semibold uppercase leading-tight text-muted-foreground" data-nums="">
+                lead={<span className="flex h-10 w-10 flex-col items-center justify-center rounded-lg bg-muted text-[11px] leading-tight text-muted-foreground" data-nums="">
                   <span>{new Date(r.dueDate + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short" })}</span>
                   <span className="text-[13px] text-foreground">{r.dueDate.slice(8, 10)}</span>
                 </span>}
@@ -254,14 +263,6 @@ export default async function Homework({ params, searchParams }: {
           </DataTable>
           </div>
         </>)}
-        {term.writable && <Card className="mt-5 scroll-mt-20" id="set">
-          <h2 className="font-semibold">Set homework</h2>
-          <p className="mt-0.5 text-[13.5px] text-muted-foreground">Due tomorrow, for the class you used last — change either if you need to.</p>
-          <SetHomeworkForm action={createHomework.bind(null, slug)}
-            classes={myCls.map((c) => ({ id: c.id, name: c.name }))}
-            subjects={allSubs.map((s) => ({ id: s.id, name: s.name }))}
-            pairs={pairs} defaultClassId={defaultClassId} defaultDue={tomorrow} />
-        </Card>}
       </div>
     );
   }
@@ -319,7 +320,7 @@ export default async function Homework({ params, searchParams }: {
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Homework" sub="What every class has been set" action={picker} />
+      <PageHeader title="Homework" sub="What every class has been set." action={picker} />
       <StatStrip className="mb-5" cols={live ? 4 : 3}>
         <Stat label="Set this term" value={String(total)} />
         {live && <Stat label="Due this week" value={String(perClass.reduce((a, p) => a + Number(p.week), 0))} />}
@@ -341,9 +342,7 @@ export default async function Homework({ params, searchParams }: {
         </RowList>
       )}
 
-      <Card className="mt-6">
-        <h2 className="font-semibold">What this school records</h2>
-        <p className="mt-1 text-[14px] text-muted-foreground">Teachers set the homework. Choose how much of what comes back is kept.</p>
+      <Card className="mt-6 py-1"><Fold title="What we keep" hint={cfg.recordMarks ? "Who handed in, and marks" : cfg.recordSubmissions ? "Who handed in" : "Only what was set"}>
         <form action={saveHomeworkConfig.bind(null, slug)} className="mt-3 flex flex-wrap items-center gap-4">
           <label className="flex min-h-10 items-center gap-2 text-[14.5px]">
             <input type="checkbox" name="recordSubmissions" defaultChecked={cfg.recordSubmissions} />
@@ -355,7 +354,7 @@ export default async function Homework({ params, searchParams }: {
           </label>
           <SubmitButton className={btnCls} pendingText="Saving…">Save</SubmitButton>
         </form>
-      </Card>
+      </Fold></Card>
     </div>
   );
 }

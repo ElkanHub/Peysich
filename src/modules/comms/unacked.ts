@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/day";
 import { and, eq, gte, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { announcements, announcementAcks, classes } from "@/db/schema";
@@ -36,6 +37,6 @@ export async function getUnackedAnnouncements(
     .map((a) => ({
       id: a.id, title: a.title, body: a.body,
       audience: a.classId ? className.get(a.classId) ?? "" : "School-wide",
-      date: a.createdAt.toISOString().slice(0, 10),
+      date: fmtDate(a.createdAt),
     }));
 }

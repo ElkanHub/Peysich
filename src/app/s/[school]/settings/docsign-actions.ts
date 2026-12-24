@@ -34,13 +34,13 @@ export async function saveDocSignPeople(slug: string, f: FormData) {
   if (headStaffId) {
     const [s] = await db.select({ id: staff.id }).from(staff)
       .where(and(eq(staff.id, headStaffId), eq(staff.schoolId, school.id)));
-    if (!s) redirect(`/settings?flash=error`);
+    if (!s) redirect(`/settings?s=signatures&flash=error`);
   }
   await writeDocSign(slug, {
     headStaffId: headStaffId || null,
     adminName: String(f.get("adminName") ?? "").trim(),
   });
-  redirect(`/settings?flash=saved`);
+  redirect(`/settings?s=signatures&flash=saved`);
 }
 
 const IMAGE_SLOTS = ["headSigKey", "adminSigKey", "stampKey"] as const;
@@ -100,7 +100,7 @@ export async function saveDocImage(slug: string, slot: DocImageSlot, key: string
 /** Remove a collected image so the fallback (or a blank line) applies again. */
 export async function clearDocImage(slug: string, slot: DocImageSlot) {
   const auth = await authorizeSlot(slug, slot);
-  if ("error" in auth) redirect(`/settings?flash=error`);
+  if ("error" in auth) redirect(`/settings?s=signatures&flash=error`);
   if (auth.staffId) {
     await writeStaffSig(auth.school.id, auth.staffId, null);
     revalidatePath(`/staff/${auth.staffId}`);
@@ -108,7 +108,7 @@ export async function clearDocImage(slug: string, slot: DocImageSlot) {
     redirect(auth.self ? `/account?flash=saved` : `/staff/${auth.staffId}?flash=saved`);
   }
   await writeDocSign(slug, { [slot]: null });
-  redirect(`/settings?flash=saved`);
+  redirect(`/settings?s=signatures&flash=saved`);
 }
 
 /** Mint a sign-on-phone token: the PC shows it as a QR code, the phone opens

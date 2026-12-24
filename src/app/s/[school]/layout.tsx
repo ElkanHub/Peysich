@@ -11,10 +11,12 @@ import { AnnouncementGate } from "@/ui/announcement-gate";
 import { PromoGate } from "@/ui/promo-gate";
 import { activePromos } from "@/app/platform/actions";
 import { Shell } from "@/ui/shell";
-import { Banner } from "@/ui/kit";
+import { Notices, type Notice } from "@/ui/notices";
+import { setupOf } from "@/core/setup";
+import { fmtDate } from "@/lib/day";
 import { getBalance, heldCount, LOW_BALANCE_PESEWAS, smsFor } from "@/messaging/wallet";
 import { SMS_COST_PESEWAS } from "@/lib/sms-cost";
-import { deleteAfter, fmtDay, getWorkingTerm, schoolWritable } from "@/core/terms";
+import { deleteAfter, getWorkingTerm, schoolWritable } from "@/core/terms";
 import type { Metadata } from "next";
 
 /** A school's pages are private. Belt and braces with the proxy's
@@ -49,7 +51,6 @@ export default async function SchoolLayout({ children, params }: {
   const held = walletLow && balance !== null && balance <= 0 ? await heldCount(school.id) : 0;
   // frozen: the subscription lapsed, or no term can take writes. Everything
   // stays readable; the server refuses writes; one card says what to do.
-  const frozen = lapsed || (term !== null && !term.writable);
   if (unacked.length) badges["/comms"] = unacked.length;
 
   // school logo (top bar) + the user's own avatar (sidebar) — both optional
@@ -59,45 +60,30 @@ export default async function SchoolLayout({ children, params }: {
     userImage && r2Enabled ? presignDownload(userImage) : null,
   ]);
 
+  // one line each, in a fixed order: what stops work first, reminders last
+  const admin = user.role === "admin", testing = testDateOf(school);
+  const setup = admin && !grants && school.status === "trial" ? await setupOf(school, modules.has("fees")) : null;
+  const notices: Notice[] = [];
+  if (testing) notices.push({ key: "test", tone: "warning", text: `Test date: ${fmtDate(testing, { weekday: true, year: true })}.`, ...(admin ? { href: "/settings?s=test-date", go: "Change" } : {}) });
+  if (lapsed) notices.push(admin
+    ? { key: "lapsed", tone: "danger", text: school.status === "expired" ? "Your free trial has ended." : "Your plan has ended.", more: `Everything is kept and readable${until ? ` until ${fmtDate(until)}` : ""}.`, href: "/billing", go: school.status === "expired" ? "Choose a plan" : "Renew" }
+    : { key: "lapsed", tone: "muted", text: "The school's account is paused.", more: "You can still read everything." });
+  else if (term?.state === "upcoming") notices.push({ key: "term", tone: "muted", quiet: true, away: true, also: ["attendance", "assessment", "homework"], text: `${term.name} starts ${fmtDate(term.startsAt, { weekday: true })}.`, more: "Nothing to record here until then." });
+  else if (term && !term.writable) notices.push({ key: "term", tone: "muted", quiet: true, also: ["attendance", "assessment", "fees", "homework"],
+    text: `${term.name} ${term.state === "closed" ? "is closed" : "has ended"}.`,
+    more: admin && term.state === "ended" ? "Close it from Home." : "You can read everything; new records wait for the next term." });
+  if (admin && school.status === "past_due") notices.push({ key: "pastdue", tone: "danger", text: "The payment for your plan did not go through.", more: "The school stays open for 14 days.", href: "/billing", go: "Pay now" });
+  if (setup?.fresh && setup.next) notices.push({ key: "setup", tone: "brand", away: true, text: `Next step: ${setup.next.label.toLowerCase()}`, href: "/", go: `${setup.done} of ${setup.steps.length} done` });
+  // a school still being set up has nobody to text yet
+  if (walletLow && !(setup && setup.done < setup.steps.length)) notices.push(balance <= 0
+    ? { key: "sms", tone: "danger", quiet: !held, also: ["comms", "attendance", "fees"], text: held ? `${held} SMS are waiting.` : "No SMS balance.", more: held ? "They go out after a top-up." : "Telegram and the app still work.", href: "/billing", go: "Top up" }
+    : { key: "sms", tone: "warning", quiet: true, also: ["comms", "fees"], text: `${smsFor(balance, SMS_COST_PESEWAS).toLocaleString()} SMS left.`, more: "Top up soon.", href: "/billing", go: "Top up" });
+  if (admin && trialDays !== null) notices.push({ key: "trial", tone: trialDays <= 3 ? "warning" : "brand", quiet: trialDays > 3, text: trialDays === 0 ? "Your free trial ends today." : `Free trial: ${trialDays} day${trialDays === 1 ? "" : "s"} left.`, href: "/billing", go: "See plans" });
+
   return (
     <Shell schoolName={school.name} role={user.role} userName={user.name} modules={modules}
       badges={badges} logoUrl={logoUrl} avatarUrl={avatarUrl} allowedTabs={grants?.tabs ?? null}>
-      {testDateOf(school) && (
-        <Banner tone="warning" action={user.role === "admin" ? { href: "/settings#test-date", label: "Change" } : undefined}>
-          <b>Test date: {new Date(testDateOf(school) + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" })}.</b> The app behaves as if it were this day. No SMS, email or Telegram leaves it.
-        </Banner>
-      )}
-      {/* page-level notices, one Banner each, in a fixed order: trial → payment → frozen → wallet */}
-      {trialDays !== null && user.role === "admin" && (
-        <Banner tone="brand" action={{ href: "/billing", label: "Choose a plan" }}>
-          {trialDays <= 1
-            ? <><b>Your free trial ends {trialDays === 1 ? "tomorrow" : "today"}.</b> Choose a plan to keep going — nothing is deleted either way.</>
-            : <><b>Free trial</b> — {trialDays} days left. Your data stays safe either way.</>}
-        </Banner>
-      )}
-      {school.status === "past_due" && user.role === "admin" && (
-        <Banner tone="danger" action={{ href: "/billing", label: "Pay now" }}>
-          <b>The payment for your plan did not go through.</b> The school stays open for 14 days. Your data is safe.
-        </Banner>
-      )}
-      {frozen && (
-        <Banner tone="muted" action={user.role === "admin" && lapsed ? { href: "/billing", label: "Renew" } : undefined}>
-          {lapsed
-            ? user.role === "admin"
-              ? <><b>{school.status === "expired" ? "Your free trial has ended." : "Your subscription has ended."}</b> Everything is kept and readable{until ? ` until ${fmtDay(until)}` : ""}. {school.status === "expired" ? "Choose a plan to carry on." : "Renew to open the next term."}</>
-              : <><b>The school&apos;s account is paused.</b> Records are kept and readable.</>
-            : term?.state === "closed"
-              ? <><b>{term.name} is closed.</b> {user.role === "admin" ? "The next term opens by itself on its first day." : "Records stay readable until the next term opens."}</>
-              : <><b>{term?.name} has ended.</b> {user.role === "admin" ? "Close it from Home, then open the next term." : "Records stay readable until the next term opens."}</>}
-        </Banner>
-      )}
-      {walletLow && (
-        <Banner tone={balance <= 0 ? "danger" : "warning"} action={{ href: "/billing", label: "Top up" }}>
-          {balance <= 0
-            ? <><b>No SMS balance.</b>{held ? ` ${held} SMS are waiting and send by themselves after a top-up.` : " SMS to parents and teachers have stopped."} Telegram and the app still get every message.</>
-            : <><b>SMS is running low</b> — {smsFor(balance, SMS_COST_PESEWAS).toLocaleString()} SMS left. Top up so absence alerts and bills keep going out.</>}
-        </Banner>
-      )}
+      <Notices items={notices} />
       {children}
       <Flash />
       <LiveSync slug={slug} />

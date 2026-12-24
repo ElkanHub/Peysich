@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/day";
 import { classesDuring } from "@/core/placement";
 import { Filters, Pagination } from "@/ui/list-controls";
 import { TermPicker } from "@/ui/term-picker";
@@ -179,7 +180,7 @@ export default async function Fees({ params, searchParams }: {
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
                 <span className={p.voidedAt ? "line-through opacity-60" : ""}>
                   <b>{p.receiptNo ?? "—"}</b>
-                  <span className="ml-2 text-muted-foreground">{p.createdAt.toISOString().slice(0, 10)} · {ghs(p.amountPesewas)} · {p.method}</span>
+                  <span className="ml-2 text-muted-foreground">{fmtDate(p.createdAt)} · {ghs(p.amountPesewas)} · {p.method}</span>
                   {p.voidedAt && <Badge tone="danger">void</Badge>}
                 </span>
                 <span className="flex gap-1 text-[14px] font-medium">
@@ -198,7 +199,7 @@ export default async function Fees({ params, searchParams }: {
               <tbody>
                 {statement.map((e) => (
                   <tr key={e.id} className="border-b border-border last:border-0">
-                    <td className="py-1">{e.at.toISOString().slice(0, 10)}</td>
+                    <td className="py-1">{fmtDate(e.at)}</td>
                     <td className="max-w-44 truncate pr-2">{e.memo}</td>
                     <td className="text-right">{e.debitPesewas ? (e.debitPesewas / 100).toFixed(2) : ""}</td>
                     <td className="text-right text-success">{e.creditPesewas ? (e.creditPesewas / 100).toFixed(2) : ""}</td>
@@ -411,12 +412,10 @@ export default async function Fees({ params, searchParams }: {
       </StatStrip>
 
       {overdue.length > 0 && !term.viewingPast && (
-        <p className="mb-5 rounded-lg border border-warning/60 bg-warning-soft px-4 py-2.5 text-[14px]">
-          <b>{overdue.length}</b> {overdue.length === 1 ? "child is" : "children are"} past the due date —{" "}
-          <Link href="/fees?tab=reminders" className="inline-flex min-h-11 items-center font-semibold text-warning underline-offset-2 hover:underline">
-            see who, and text their parents
-          </Link>.
-        </p>
+        <Link href="/fees?tab=reminders" className="mb-5 flex min-h-12 items-center justify-between gap-3 rounded-lg bg-warning-soft px-4 py-2.5 text-[15px]">
+          <span><b>{overdue.length}</b> {overdue.length === 1 ? "child is" : "children are"} past the due date.</span>
+          <span className="shrink-0 font-semibold text-warning">Text parents</span>
+        </Link>
       )}
 
       {!term.viewingPast && <Card>
@@ -530,7 +529,7 @@ export default async function Fees({ params, searchParams }: {
         <Pagination page={page} count={overdueRows.length} perPage={PER} />
       </> : (
         <Empty state="paid" title="Nobody is past the due date"
-          hint="When a bill passes its due date the child appears here, one tap from an SMS to the parent. Due dates come from Fee amounts & settings." />
+          hint="When a bill passes its due date the child appears here, ready to text the parent." />
       ))}
     </div>
   );

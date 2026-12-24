@@ -1,3 +1,5 @@
+import { fmtDate } from "@/lib/day";
+import { Fold } from "@/ui/person";
 import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq, inArray } from "drizzle-orm";
@@ -6,7 +8,7 @@ import { db } from "@/db";
 import { classes, students, attendanceRecords, staff, studentGuardians } from "@/db/schema";
 import { requireModule, getTeacherScope } from "@/core/school-context";
 import { getHolidayMap, isWeekend } from "@/core/calendar";
-import { PageHeader, Card, Badge, btnCls, btnGhostCls } from "@/ui/kit";
+import { PageHeader, Card, btnCls, btnGhostCls, StatStrip, Stat, SectionHead, RowList, Row } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import { Register } from "./register";
 import { remindClassTeacher, lastNudgeToday } from "../actions";
@@ -102,7 +104,7 @@ export default async function ClassRegister({ params, searchParams }: {
   if (isTeacher) {
     return (
       <div className="max-w-lg">
-        <PageHeader title={cls.name} sub={`Register · ${today} · everyone starts Present — mark only the exceptions`} />
+        <PageHeader title={cls.name} sub="Everyone starts as present. Tap only who is late or absent, then save." />
         {register}
       </div>
     );
@@ -113,7 +115,7 @@ export default async function ClassRegister({ params, searchParams }: {
     return (
       <div className="max-w-lg">
         <PageHeader title={cls.name}
-          sub={`Correcting the register for ${date} — the record will show it was edited by you`} />
+          sub={`Correcting ${fmtDate(date, { weekday: true })}. Your name is kept with the change.`} />
         {register}
       </div>
     );
@@ -124,67 +126,41 @@ export default async function ClassRegister({ params, searchParams }: {
   const first = classTeacher?.name.split(" ")[0];
   return (
     <div className="max-w-lg">
-      <PageHeader title={cls.name} sub={`Register · ${today}`} />
+      <PageHeader title={cls.name} sub={`Today's register, ${fmtDate(today, { weekday: true })}.`} />
 
-      <Card className="mb-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[12px] font-semibold uppercase tracking-wider text-muted-foreground">Class teacher</p>
-            <p className="mt-0.5 font-medium">
-              {classTeacher
-                ? <Link href={`/staff/${classTeacher.id}`} className="text-primary">{classTeacher.name}</Link>
-                : <span className="text-warning">No class teacher assigned</span>}
-              {classTeacher?.phone && <span className="ml-2 text-[13.5px] font-normal text-muted-foreground">{classTeacher.phone}</span>}
-            </p>
-          </div>
-          {marked
-            ? <Badge tone="success">{present}/{existing.length} present ✓</Badge>
-            : (
-              <div className="text-right">
-                <form action={remindClassTeacher.bind(null, slug, classId)}>
-                  <SubmitButton className={btnCls} pendingText="Sending…">
-                    {first ? `Remind ${first}` : "Send reminder"}
-                  </SubmitButton>
-                </form>
-                {nudge && (
-                  <p className="mt-1 text-[12.5px] text-muted-foreground">
-                    reminded {hhmm(nudge.sentAt)} by {nudge.sentBy}
-                  </p>
-                )}
-              </div>
-            )}
-        </div>
-        {!marked && (
-          <p className="mt-2 text-[13.5px] text-muted-foreground">
-            Not marked yet — the reminder goes to the teacher by SMS and shows on their dashboard until the register is saved.
-          </p>
-        )}
-      </Card>
-
-      {marked ? (
+      {marked ? (() => {
+        const by = (s: string) => roster.filter((r) => (statusMap[r.id] ?? "present") === s);
+        const absent = by("absent"), late = by("late");
+        return (
+          <>
+            <StatStrip cols={3}>
+              <Stat label="In school" value={String(present)} hint={`of ${existing.length}`} />
+              <Stat label="Absent" value={String(absent.length)} tone={absent.length ? "danger" : "default"} hint={saved ? `${saved.told} parent${saved.told === 1 ? "" : "s"} told` : undefined} />
+              <Stat label="Late" value={String(late.length)} tone={late.length ? "warning" : "default"} />
+            </StatStrip>
+            {([["Absent today", absent], ["Late today", late]] as const).map(([title, kids]) => kids.length > 0 && (
+              <section key={title} className="mb-5"><SectionHead title={title} className="mt-0" />
+                <RowList>{kids.map((s) => <Row key={s.id} href={`/students/${s.id}`} title={`${s.lastName}, ${s.firstName}`} />)}</RowList></section>
+            ))}
+            <div className="rounded-lg bg-card px-4 shadow-[var(--shadow-sm)]">
+              <Fold title={absent.length + late.length ? "Everyone else was present" : "Everyone was present"} hint={`${roster.length - absent.length - late.length} children${saved ? `. Saved at ${saved.at}` : ""}`}>
+                <p className="text-[15px] leading-relaxed">{by("present").map((s) => `${s.firstName} ${s.lastName}`).join(", ")}</p>
+              </Fold>
+            </div>
+          </>
+        );
+      })() : (
         <Card>
-          <h2 className="font-semibold">Today&apos;s register</h2>
-          {saved && (
-            <p className="mt-1 text-[13.5px] text-muted-foreground">
-              Saved at {saved.at}. {saved.told} parent{saved.told === 1 ? "" : "s"} told.
-            </p>
-          )}
-          <ul className="mt-2 divide-y divide-border text-sm">
-            {roster.map((s) => {
-              const st = statusMap[s.id] ?? "present";
-              return (
-                <li key={s.id} className="flex items-center justify-between py-1.5">
-                  <span>{s.lastName}, {s.firstName}</span>
-                  <span className={st === "absent" ? "font-medium text-danger" : st === "late" ? "text-warning" : "text-success"}>
-                    {st}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <p className="text-[17px] font-semibold">Not marked yet</p>
+          <p className="mt-1 text-[15px] text-muted-foreground">{roster.length} children. {classTeacher ? `${classTeacher.name} marks this register.` : "This class has no teacher yet, so nobody will mark it."}</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {classTeacher ? <>
+              <form action={remindClassTeacher.bind(null, slug, classId)}><SubmitButton className={btnCls} pendingText="Sending…">Remind {first}</SubmitButton></form>
+              {classTeacher.phone && <a href={`tel:${classTeacher.phone.replace(/\s/g, "")}`} className={btnGhostCls}>Call {first}</a>}
+            </> : <Link href="/staff/allocations" className={btnCls}>Choose a teacher</Link>}
+          </div>
+          {nudge && <p className="mt-2 text-[14px] text-muted-foreground">Reminded at {hhmm(nudge.sentAt)} by {nudge.sentBy}.</p>}
         </Card>
-      ) : (
-        <p className="text-sm text-muted-foreground">{roster.length} students on this roster.</p>
       )}
 
       {/* marking is the teacher's job — the admin override is deliberately a step away */}
@@ -194,7 +170,7 @@ export default async function ClassRegister({ params, searchParams }: {
         </summary>
         <div className="mt-3 rounded-lg border border-border p-4">
           <p className="mb-3 text-[14px] text-muted-foreground">
-            Use this when the class teacher is absent or unreachable. The record will show it was marked by you.
+            For when the class teacher is away. Your name is kept with it.
           </p>
           {register}
         </div>

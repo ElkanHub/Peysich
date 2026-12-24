@@ -1,4 +1,5 @@
 "use client";
+import { openFinder } from "./finder";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -8,7 +9,7 @@ import {
   UserPlus, Library, Bus, Boxes, Briefcase, BarChart3, ClipboardList, Menu, X,
   CalendarRange,
   School, ListChecks, Inbox, Radio, ScrollText, Banknote,
-  ArrowLeftRight, Sun, Moon, CircleHelp, Bell,
+  ArrowLeftRight, Sun, Moon, CircleHelp, Bell, Search,
   type LucideIcon, BookOpenCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "./logo";
@@ -25,8 +26,8 @@ function TourRelaunch() {
   return (
     <button type="button" title="Show me around again"
       onClick={() => window.dispatchEvent(new Event("schoolspec:tour"))}
-      className="flex h-8 items-center gap-1.5 text-[12px] font-medium text-ink-text/60 transition-colors hover:text-ink-text-strong">
-      <CircleHelp size={12} /> Help
+      className="flex h-8 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium text-ink-text/60 transition-colors hover:text-ink-text-strong">
+      <CircleHelp size={12} /> Show me around
     </button>
   );
 }
@@ -59,16 +60,18 @@ const NAV_GROUPS: [string, string[]][] = [
   ["Setup", ["School settings", "Your SchoolSpec plan"]],
 ];
 
-/* Phone bottom tabs: three page tabs per role + Menu, each with its word.
+/* Phone bottom tabs: three or four page tabs per role + Menu, each with its word.
  * A tab whose page is not on this person's nav (module off, tab not
  * granted) is dropped rather than shown dead. */
 const TABS: Record<string, { label: string; href: string; icon: LucideIcon }[]> = {
   admin: [
     { label: "Home", href: "/", icon: LayoutDashboard },
     { label: "Attendance", href: "/attendance", icon: CalendarCheck },
+    { label: "Students", href: "/students", icon: Users },
     { label: "Fees", href: "/fees", icon: Wallet },
   ],
   teacher: [
+    { label: "Home", href: "/", icon: LayoutDashboard },
     { label: "Register", href: "/attendance", icon: CalendarCheck },
     { label: "Scores", href: "/assessment", icon: GraduationCap },
     { label: "Homework", href: "/homework", icon: BookOpen },
@@ -81,9 +84,7 @@ const TABS: Record<string, { label: string; href: string; icon: LucideIcon }[]> 
   student: [
     { label: "Today", href: "/", icon: LayoutDashboard },
     { label: "Homework", href: "/homework", icon: BookOpen },
-    // ponytail: results live at /students/{id}/performance/{term}, ids the nav
-    // does not have, so the tab lands on the dashboard, which links them
-    { label: "Results", href: "/", icon: ClipboardList },
+    { label: "Results", href: "/results", icon: ClipboardList },
   ],
 };
 
@@ -102,10 +103,13 @@ export function groupNav(items: NavEntry[]): [string, NavEntry[]][] {
       [g, items.filter((n) => ls.includes(n.label))] as [string, NavEntry[]]),
   ]).filter(([, ls]) => ls.length > 0);
 }
+function shownTabs(role: string, items: NavEntry[]) {
+  const hrefs = new Set([...items.map((n) => `/${n.href.replace(/^\//, "")}`), "/results"]); // results is a tab only, not a menu item
+  return (TABS[role] ?? []).filter((t) => hrefs.has(t.href));
+}
 /** Phone tabs this person actually gets (see TABS). */
 export function tabsFor(role: string, items: NavEntry[]) {
-  const hrefs = new Set(items.map((n) => `/${n.href.replace(/^\//, "")}`));
-  return (TABS[role] ?? []).filter((t) => hrefs.has(t.href)).map((t) => t.label);
+  return shownTabs(role, items).map((t) => t.label);
 }
 
 function NavLinks({ items, onNavigate }: { items: NavEntry[]; onNavigate?: () => void }) {
@@ -128,7 +132,7 @@ function NavLinks({ items, onNavigate }: { items: NavEntry[]; onNavigate?: () =>
               return (
                 <Link key={n.label + href} href={href} onClick={onNavigate} data-tour={n.label}
                   className={cn(
-                    "group relative flex h-9 items-center gap-3 rounded-full px-3.5 text-[14px] font-medium transition-colors",
+                    "group relative flex h-9 items-center gap-3 rounded-full px-3.5 text-[14px] font-medium transition-colors max-lg:h-11 max-lg:text-[15.5px]",
                     active
                       ? "bg-ink-active font-semibold text-ink-text-strong"
                       : "text-ink-text hover:bg-ink-2 hover:text-ink-text-strong")}>
@@ -151,15 +155,17 @@ function NavLinks({ items, onNavigate }: { items: NavEntry[]; onNavigate?: () =>
   );
 }
 
-function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle = "SchoolSpec", accountHref = "/account", avatarUrl, picture }: {
+function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle = "SchoolSpec", accountHref = "/account", avatarUrl, picture, find }: {
   schoolName: string; role: string; userName: string; items: NavEntry[]; onNavigate?: () => void;
   subtitle?: string; accountHref?: string; avatarUrl?: string | null;
   /** the phone drawer: the campus line drawing behind the school's name */
   picture?: boolean;
+  /** the phone drawer: the search box on top of the menu */
+  find?: boolean;
 }) {
   return (
     <div className="flex h-full flex-col bg-ink pt-[var(--sat)]">
-      <div className={cn("relative flex items-center gap-2.5 border-b border-ink-border px-4 py-4", picture && "min-h-[7.5rem] items-end overflow-hidden")}>
+      <div className={cn("relative flex items-center gap-2.5 border-b border-ink-border px-4 py-4", picture && "min-h-[5.5rem] items-end overflow-hidden")}>
         {picture && (
           // eslint-disable-next-line @next/next/no-img-element -- decorative line drawing
           <img src="/spot/drawer-campus.webp" alt="" aria-hidden loading="lazy" decoding="async"
@@ -171,6 +177,12 @@ function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle 
           <p className="text-[12px] text-ink-text/60">{subtitle}</p>
         </div>
       </div>
+      {find && (
+        <button type="button" onClick={() => { onNavigate?.(); openFinder(); }}
+          className="mx-3 mt-3 flex h-11 items-center gap-2.5 rounded-md bg-ink-2 px-3.5 text-left text-[15px] text-ink-text">
+          <Search size={17} /> Search for anything
+        </button>
+      )}
       <NavLinks items={items} onNavigate={onNavigate} />
       <div className="border-t border-ink-border p-3">
         <Link href={accountHref} onClick={onNavigate} data-tour="Account"
@@ -190,23 +202,23 @@ function SidebarInner({ schoolName, role, userName, items, onNavigate, subtitle 
           className="mt-1 flex h-9 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-ink-text hover:bg-ink-2 hover:text-ink-text-strong">
           <BookOpenCheck size={14} /> How to do things
         </Link>
-        <p className="px-2 pb-1 text-[11px] text-ink-text/50">
-          <a href="/legal/privacy" className="hover:text-ink-text">Privacy</a> · <a href="/legal/terms" className="hover:text-ink-text">Terms</a>
-        </p>
-        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 px-2 pt-1">
-          <SignOutButton />
+        <div className="grid grid-cols-[auto_auto] justify-between gap-x-1 gap-y-0.5 px-2 pt-1 [&_svg]:shrink-0">
           <button type="button" onClick={switchAccount} className={footerBtn}>
             <ArrowLeftRight size={12} /> Switch account
           </button>
+          <SignOutButton />
           <TourRelaunch />
           <ThemeWord />
         </div>
+        <p className="px-2 pt-1 text-[11px] text-ink-text/60 max-lg:hidden">
+          <a href="/legal/privacy" className="hover:text-ink-text">Privacy</a> · <a href="/legal/terms" className="hover:text-ink-text">Terms</a>
+        </p>
       </div>
     </div>
   );
 }
 
-const footerBtn = "flex h-8 items-center gap-1.5 text-[12px] font-medium text-ink-text/60 transition-colors hover:text-ink-text-strong";
+const footerBtn = "flex h-8 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium text-ink-text/60 transition-colors hover:text-ink-text-strong";
 
 /** Same as SignOutButton, but lands on the account picker (a teacher who is
  *  also a parent). Lives here so the footer can say "Switch account" in full. */
@@ -248,10 +260,9 @@ function ThemeWord() {
 /** Phone bottom tabs (below lg): three page tabs + Menu, every one with its word. */
 function BottomTabs({ role, items, openMenu }: { role: string; items: NavEntry[]; openMenu: () => void }) {
   const pathname = usePathname();
-  const hrefs = new Set(items.map((n) => `/${n.href.replace(/^\//, "")}`));
-  const tabs = (TABS[role] ?? []).filter((t) => hrefs.has(t.href));
+  const tabs = shownTabs(role, items);
   if (tabs.length === 0) return null;
-  const cls = "flex h-12 flex-1 flex-col items-center justify-center gap-1 rounded-md text-[12px] font-medium leading-none";
+  const cls = "flex h-12 flex-1 flex-col items-center justify-center gap-1 rounded-md text-[11.5px] font-medium leading-none";
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-ink-border bg-ink px-1 pb-[var(--sab)] pt-1 print:hidden lg:hidden">
       {tabs.map((t) => {
@@ -278,10 +289,10 @@ const DRAWER_W = 288;
  *  like a native one — swipe in from the left edge, it follows the finger,
  *  springs open past the threshold, and swipes back closed. */
 export function AppNav(props: { schoolName: string; role: string; userName: string; items: NavEntry[]; subtitle?: string; accountHref?: string; avatarUrl?: string | null; logoUrl?: string | null }) {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  // the phone bar's bell: the nav badges (unacknowledged notices, nudges) in one
-  // count, landing on Announcements when this person has that page
-  const badgeTotal = props.items.reduce((a, n) => a + (n.badge ?? 0), 0);
+  // the phone bar's bell: unread notices, and the page it opens is where they are
+  const badgeTotal = props.items.find((n) => n.href.replace(/^\//, "") === "comms")?.badge ?? 0;
   const bellHref = props.items.some((n) => n.href.replace(/^\//, "") === "comms") ? "/comms" : null;
   const [dragX, setDragX] = useState<number | null>(null); // live finger position
   const touch = useRef<{ x: number; y: number; horizontal: boolean | null; from: "edge" | "drawer"; at: number | null } | null>(null);
@@ -385,11 +396,14 @@ export function AppNav(props: { schoolName: string; role: string; userName: stri
         <div className="fixed inset-y-0 w-60"><SidebarInner {...props} /></div>
       </aside>
       {/* phone top bar — the one bar a phone gets: menu, the school, the bell, the person */}
-      <div className="fixed inset-x-0 top-0 z-40 flex h-[calc(3.5rem+var(--sat))] items-center gap-2 bg-ink px-2.5 pt-[var(--sat)] print:hidden lg:hidden">
-        <button onClick={() => setOpen(true)} aria-label="Menu"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-text hover:bg-ink-2">
-          <Menu size={22} />
-        </button>
+      <div className={cn("fixed inset-x-0 top-0 z-40 flex h-[calc(3.5rem+var(--sat))] items-center gap-2 bg-ink pl-4 pr-2.5 pt-[var(--sat)] print:hidden lg:hidden", pathname === "/" && !!TABS[props.role] && "bar-over-photo")}>
+        {/* the bottom bar carries Menu; only a person without one needs it up here */}
+        {!TABS[props.role] && (
+          <button onClick={() => setOpen(true)} aria-label="Menu"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-text hover:bg-ink-2">
+            <Menu size={22} />
+          </button>
+        )}
         {props.logoUrl
           // eslint-disable-next-line @next/next/no-img-element -- the school's own crest
           ? <img src={props.logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
@@ -398,8 +412,13 @@ export function AppNav(props: { schoolName: string; role: string; userName: stri
           <span className="block truncate text-[14px] font-semibold leading-tight text-ink-text-strong">{props.schoolName}</span>
           <span className="block truncate text-[11.5px] capitalize leading-tight text-ink-text/60">{props.role.replace("_", " ")}</span>
         </span>
+        {TABS[props.role] && (
+          <button type="button" onClick={openFinder} className="flex h-10 shrink-0 items-center gap-1.5 rounded-md px-2 text-[14px] font-medium text-ink-text hover:bg-ink-2">
+            <Search size={19} /> Search
+          </button>
+        )}
         {bellHref && (
-          <Link href={bellHref} aria-label={badgeTotal > 0 ? `${badgeTotal} needing attention` : "Announcements"}
+          <Link href={bellHref} aria-label={badgeTotal > 0 ? `${badgeTotal} unread notices` : "Announcements"}
             className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-text hover:bg-ink-2">
             <Bell size={20} />
             {badgeTotal > 0 && (
@@ -428,7 +447,7 @@ export function AppNav(props: { schoolName: string; role: string; userName: stri
           style={{ transform: `translateX(${x - DRAWER_W}px)`,
             transition: dragging ? "none" : "transform 260ms cubic-bezier(.32,.72,0,1)",
             touchAction: "pan-y" }}>
-          <SidebarInner {...props} picture onNavigate={() => setOpen(false)} />
+          <SidebarInner {...props} picture find={!!TABS[props.role]} onNavigate={() => setOpen(false)} />
           <button onClick={() => setOpen(false)}
             className="absolute right-3 top-[calc(0.875rem+var(--sat))] flex h-9 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-ink-text hover:bg-ink-2">
             <X size={16} /> Close

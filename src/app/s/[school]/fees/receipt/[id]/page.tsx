@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/day";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq, like, notInArray } from "drizzle-orm";
@@ -101,7 +102,7 @@ export default async function ReceiptPage({ params }: {
         </div>
         <table className="mt-4 w-full text-[13px]" data-nums="">
           <tbody>
-            <tr><td className="w-2/5 py-1 font-semibold">Date</td><td>{p.createdAt.toISOString().slice(0, 10)}</td></tr>
+            <tr><td className="w-2/5 py-1 font-semibold">Date</td><td>{fmtDate(p.createdAt, { year: true })}</td></tr>
             <tr><td className="py-1 font-semibold">For student</td>
               <td>{d.student.firstName} {d.student.lastName} — {d.className ?? "—"} · {d.student.admissionNo}</td></tr>
             <tr><td className="py-1 font-semibold">Amount</td>

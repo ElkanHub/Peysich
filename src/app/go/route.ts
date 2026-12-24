@@ -14,8 +14,14 @@ export async function GET(req: NextRequest) {
   const { headers: fresh, response: session } = await auth.api.getSession({
     headers: req.headers, query: { disableCookieCache: true }, returnHeaders: true,
   });
-  const go = (to: string | URL) => {
+  // The tenant cookie goes on FIRST: cookies.set() rewrites the whole
+  // set-cookie list, so setting it afterwards dropped the refreshed session and
+  // a brand-new head was sent straight back to sign-in.
+  const go = (to: string | URL, tenant?: string) => {
     const res = NextResponse.redirect(to);
+    if (tenant) res.cookies.set("pv_tenant", tenant, {
+      httpOnly: true, sameSite: "lax", secure: req.nextUrl.protocol === "https:",
+    });
     for (const c of fresh.getSetCookie()) res.headers.append("set-cookie", c);
     return res;
   };
@@ -41,11 +47,7 @@ export async function GET(req: NextRequest) {
       const onRoot = host === rootWithPort || host === `www.${rootWithPort}`;
       if (onRoot && wildcardless) {
         // preview mode: enter the school via tenant cookie
-        const res = go(new URL("/", req.url));
-        res.cookies.set("pv_tenant", school.slug, {
-          httpOnly: true, sameSite: "lax", secure: req.nextUrl.protocol === "https:",
-        });
-        return res;
+        return go(new URL("/", req.url), school.slug);
       }
       // subdomain mode: their school lives at <slug>.<root>. Signed in on the
       // root, or on ANOTHER school's subdomain (a parent who signed in on the

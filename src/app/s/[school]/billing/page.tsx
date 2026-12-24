@@ -90,13 +90,13 @@ export default async function Billing({ params, searchParams }: {
 
   return (
     <div className="max-w-5xl">
-      <PageHeader title="Billing & plan" sub="What you're on, what everything costs, and the door out — all on one page." />
+      <PageHeader title="Your SchoolSpec plan" sub="What you have, what it costs, and the SMS left." />
 
       {/* Current plan */}
       <Card className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Your plan</p>
+            <p className="text-[14px] text-muted-foreground">Your plan</p>
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xl font-semibold">
               {current?.name ?? school.planKey}
               {school.status === "trial" && <Badge tone="warning">Trial</Badge>}
@@ -106,9 +106,9 @@ export default async function Billing({ params, searchParams }: {
               {latestSub
                 ? <>Paid until {day(latestSub.periodEnd)} · by the {CYCLE_WORDS[asCycle(latestSub.cycle)]}</>
                 : school.trialEndsAt && school.status === "trial"
-                  ? <>Trial ends {day(school.trialEndsAt)} — pick a plan below before then.</>
+                  ? <>Trial ends {day(school.trialEndsAt)} . Pick a plan below before then.</>
                   : school.trialEndsAt && school.status === "expired"
-                    ? <>Your trial ended {day(school.trialEndsAt)}. Pick a plan below to carry on — everything is kept.</>
+                    ? <>Your trial ended {day(school.trialEndsAt)}. Pick a plan below to carry on. Everything is kept.</>
                     : <>No payment on file yet.</>}
             </p>
             {cancelPending && (
@@ -129,7 +129,7 @@ export default async function Billing({ params, searchParams }: {
                   style={{ width: `${usedPct}%` }} />
               </div>
               {(usedPct ?? 0) >= 90 && (
-                <p className="mt-1 text-xs text-warning">You&apos;re close to your cap — the next plan up removes it.</p>
+                <p className="mt-1 text-xs text-warning">You&apos;re close to the most your plan allows. The next plan up has no limit.</p>
               )}
             </div>
           )}
@@ -140,13 +140,13 @@ export default async function Billing({ params, searchParams }: {
       <MessagingCard slug={slug} schoolId={school.id} />
 
       {/* Cycle toggle */}
-      <div className="mb-4 flex items-center gap-3">
-        <div className="inline-flex rounded-full bg-muted p-1">
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <div className="grid grid-cols-2 rounded-lg bg-muted p-1 sm:inline-flex sm:shrink-0">
           {(["term", "year"] as const).map((c) => (
             <Link key={c} href={`?cycle=${c}`} scroll={false}
-              className={cn("rounded-full px-4 py-1.5 text-sm font-medium transition-colors",
-                cycle === c ? "bg-brand-container text-on-brand-container" : "text-muted-foreground hover:text-foreground")}>
-              {c === "term" ? "By the term" : "By the academic year"}
+              className={cn("flex min-h-10 items-center justify-center rounded-md px-4 text-center text-[14.5px] font-medium transition-colors",
+                cycle === c ? "bg-card shadow-[var(--shadow-sm)]" : "text-muted-foreground hover:text-foreground")}>
+              {c === "term" ? "By the term" : "By the year"}
             </Link>
           ))}
         </div>
@@ -183,12 +183,14 @@ export default async function Billing({ params, searchParams }: {
                     <Check size={14} className="shrink-0 text-success" /> {MODULE_LABELS[k]}
                   </li>
                 ))}
+              </ul>
+              {excluded.length > 0 && <details className="mt-2 text-[13.5px]"><summary className="flex min-h-9 cursor-pointer items-center text-muted-foreground">Not in this plan: {excluded.length}</summary><ul className="grid gap-1.5">
                 {excluded.map((k) => (
-                  <li key={k} className="flex items-center gap-2 text-muted-foreground/60">
+                  <li key={k} className="flex items-center gap-2 text-muted-foreground">
                     <Minus size={14} className="shrink-0" /> {MODULE_LABELS[k]}
                   </li>
                 ))}
-              </ul>
+              </ul></details>}
               <div className="mt-4">
                 {isCurrent && <p className="mb-2 text-sm font-medium text-success">This is your plan</p>}
                 {(() => {
