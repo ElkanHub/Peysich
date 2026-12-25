@@ -9,7 +9,8 @@ import { getStudentSelf } from "@/core/portal";
 import { markSubmission } from "../../portal-actions";
 import { recordSubmissionReceipt } from "../actions";
 import { getHomeworkConfig } from "@/modules/homework/config";
-import { Card, PageHeader, SectionHead, RowList, btnGhostCls, inputCls, btnCls } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Card, PageHeader, SectionHead, RowList, Field, btnGhostCls, inputCls } from "@/ui/kit";
 import { SubmitHomework } from "./submit";
 import { r2Enabled, presignDownload } from "@/lib/r2";
 import { SubmitButton } from "@/ui/feedback";
@@ -143,16 +144,18 @@ export default async function HomeworkDetail({ params }: {
                       {s && <span className="block text-[13.5px] text-muted-foreground">{fmtDate(s.submittedAt, { weekday: true })}{cfg.recordMarks && s.mark != null ? ` · marked ${s.mark}` : ""}</span>}</span>
                     {!s ? (
                       <form action={recordSubmissionReceipt.bind(null, slug, id, r.id)}><SubmitButton className={btnGhostCls} pendingText="Saving…">Handed in</SubmitButton></form>
+                    ) : cfg.recordMarks ? (
+                      <Sheet id={`mark-${r.id}`} look="ghost" label={s.mark != null ? "Change mark" : "Mark it"} title={`${r.firstName} ${r.lastName}`} sub={a.title}>
+                        {fileLinks.has(r.id) && <p><a href={fileLinks.get(r.id)} target="_blank" rel="noreferrer" className={btnGhostCls}>See the work</a></p>}
+                        {s.note && <p className="whitespace-pre-wrap rounded-lg bg-muted/60 px-3.5 py-3 text-[15px]">{s.note}</p>}
+                        <SheetForm action={markSubmission.bind(null, slug, id, r.id)} save="Save mark">
+                          <Field label="Mark, out of 100"><input name="mark" type="number" min={0} max={100} defaultValue={s.mark ?? ""} className={inputCls + " !w-28"} /></Field>
+                          <Field label="Comment" optional><textarea name="feedback" rows={3} defaultValue={s.feedback ?? ""} className={inputCls} /></Field>
+                        </SheetForm>
+                      </Sheet>
                     ) : fileLinks.has(r.id) ? <a href={fileLinks.get(r.id)} target="_blank" rel="noreferrer" className={btnGhostCls}>See the work</a> : null}
                   </div>
                   {s?.note && <p className="mt-1 text-[14.5px] text-muted-foreground">{s.note}</p>}
-                  {cfg.recordMarks && s && (
-                    <form action={markSubmission.bind(null, slug, id, r.id)} className="mt-2 flex items-center gap-2">
-                      <input name="mark" type="number" min={0} max={100} defaultValue={s.mark ?? ""} placeholder="Mark" aria-label={`Mark for ${r.firstName}, out of 100`} className={inputCls + " !w-20"} />
-                      <input name="feedback" defaultValue={s.feedback ?? ""} placeholder="Comment" aria-label={`Comment for ${r.firstName}`} className={inputCls + " min-w-0 flex-1"} />
-                      <SubmitButton className={btnCls} pendingText="…">Save</SubmitButton>
-                    </form>
-                  )}
                 </div>
               );
             })}

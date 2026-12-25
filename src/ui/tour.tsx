@@ -45,7 +45,7 @@ const SCRIPTS: Record<string, Step[]> = {
       body: "Term dates, classes, teachers, children, fees, then your crest. Home shows you the next one until they are done. After that, everything you can change is here, each on its own screen.",
       callout: { label: "Term dates · Classes · Grades · Crest and colour", kind: "list" } },
     { nav: "Students", title: "Adding children", path: "Menu → Students → Add a student",
-      body: "One screen, five things: first name, last name, boy or girl, class, and a parent's name and phone. Everything else waits under “Add more details” on the child's page. Whole school at once? Import from a sheet.",
+      body: "Five things slide out from the right: first name, last name, boy or girl, class, and a parent's name and phone. Save is always at the bottom. Everything else waits on the child's page. Whole school at once? Import from a sheet.",
       callout: { label: "Add a student · Import from a sheet", kind: "form" } },
     { nav: "Attendance", title: "Who has marked the register",
       body: "Unmarked classes sit at the top with the teacher's name and a Remind button. You can mark a register yourself, and correct a past day from the record book.",

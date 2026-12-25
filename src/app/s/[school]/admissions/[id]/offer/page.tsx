@@ -1,5 +1,4 @@
 import { fmtDate } from "@/lib/day";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -36,7 +35,6 @@ export default async function OfferLetter({ params }: {
   return (
     <div className="mx-auto max-w-xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Link href={`/admissions/${a.id}`} className="text-[13.5px] font-medium text-primary">← Applicant file</Link>
         <div className="flex gap-2">
           <PrintButton />
           <span className={btnGhostCls + " cursor-default opacity-70"}>Print → save as PDF works too</span>

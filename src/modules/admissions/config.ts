@@ -55,5 +55,5 @@ export function parseDocs(raw: string | null): Record<string, boolean> {
 export const STAGES = ["new", "screening", "offer", "admitted"] as const;
 export const STAGE_LABEL: Record<string, string> = {
   new: "New", screening: "Screening", offer: "Offer", admitted: "Admitted",
-  waitlist: "Waitlisted", rejected: "Rejected",
+  waitlist: "Waiting list", rejected: "Turned down",
 };

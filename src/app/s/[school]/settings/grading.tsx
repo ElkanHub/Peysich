@@ -1,23 +1,30 @@
 "use client";
 import { useState, useTransition } from "react";
 import { saveGradingScheme } from "../actions-grading";
-import { btnCls, inputCls } from "@/ui/kit";
+import { btnGhostCls, inputCls } from "@/ui/kit";
+import { say } from "@/ui/feedback";
+import { SheetFoot, useSheet } from "@/ui/sheet";
 
 type Band = { min: number; grade: string; remark: string };
 
 /** Grading scheme editor: CA/exam weights + editable grade bands. */
 export function GradingEditor({ slug, caWeight, bands }: {
-  slug: string; caWeight: number; examWeight: number; bands: Band[];
+  slug: string; caWeight: number; bands: Band[];
 }) {
   const [ca, setCa] = useState(caWeight);
   const [rows, setRows] = useState<Band[]>(bands);
-  const [msg, setMsg] = useState("");
-  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition(), sheet = useSheet();
   const set = (i: number, k: keyof Band, v: string) =>
     setRows(rows.map((r, j) => (j === i ? { ...r, [k]: k === "min" ? Number(v) : v } : r)));
 
   return (
-    <div>
+    <form className="flex flex-1 flex-col" onSubmit={(e) => {
+      e.preventDefault();
+      start(async () => { const r = await saveGradingScheme(slug, ca, rows); if (r && "error" in r) setError(r.error!); else { sheet?.close(); say("Grades saved."); } });
+    }}>
+      <div className="flex-1 pb-5">
+      {error && <p role="alert" className="mb-4 rounded-md bg-danger-soft px-3.5 py-3 text-[15px] font-medium text-danger">{error}</p>}
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[15px]">
         <label htmlFor="ca">Class tests count for</label>
         <input id="ca" type="number" min={0} max={100} value={ca}
@@ -40,18 +47,9 @@ export function GradingEditor({ slug, caWeight, bands }: {
           ))}
         </tbody>
       </table></div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setRows([...rows, { min: 0, grade: "", remark: "" }])}
-          className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted">Add a grade</button>
-        <button disabled={pending} className={btnCls}
-          onClick={() => start(async () => {
-            const r = await saveGradingScheme(slug, ca, rows);
-            setMsg(r && "error" in r ? r.error! : "Saved ✓");
-          })}>
-          {pending ? "Saving…" : "Save grades"}
-        </button>
-        {msg && <span role="status" className={`text-sm ${msg === "Saved ✓" ? "text-success" : "text-danger"}`}>{msg}</span>}
+      <button type="button" onClick={() => setRows([...rows, { min: 0, grade: "", remark: "" }])} className={btnGhostCls + " mt-3"}>Add a grade</button>
       </div>
-    </div>
+      <SheetFoot save={pending ? "Saving…" : "Save grades"} disabled={pending} />
+    </form>
   );
 }

@@ -195,9 +195,9 @@ export async function setTransportRider(slug: string, studentId: string, f: Form
 export async function addAdjustment(slug: string, studentId: string, f: FormData) {
   const { school, user } = await requireFees(slug, "catalog");
   const term = await writableOr(school, `/students/${studentId}?tab=fees`);
-  const amount = Math.round(Number(f.get("amountGhs")) * 100);
+  const amount = Math.round(Math.abs(Number(f.get("amountGhs"))) * 100) * (f.get("way") === "off" ? -1 : 1);
   const reason = String(f.get("reason") ?? "").trim();
-  if (!amount || !reason) redirect(`/students/${studentId}?tab=fees&flash=error`);
+  if (!amount || !reason) redirect(withFlash(`/students/${studentId}?tab=fees`, "Say how much, and why.", { error: true }));
   await db.insert(feeAdjustments).values({
     id: uid(), schoolId: school.id, studentId, termId: term.id,
     amountPesewas: amount, reason, createdBy: user.name,

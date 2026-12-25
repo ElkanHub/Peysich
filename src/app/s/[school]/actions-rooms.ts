@@ -1,6 +1,8 @@
 "use server";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { withFlash } from "@/lib/flash";
 import { db } from "@/db";
 import { rooms, classes } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
@@ -17,6 +19,7 @@ export async function addRoom(slug: string, f: FormData) {
     notes: String(f.get("notes") ?? "").trim() || null,
   });
   revalidatePath("/settings");
+  redirect(withFlash("/settings?s=rooms", `${name} added.`));
 }
 
 export async function deleteRoom(slug: string, roomId: string) {
@@ -25,11 +28,5 @@ export async function deleteRoom(slug: string, roomId: string) {
     .where(and(eq(classes.schoolId, school.id), eq(classes.roomId, roomId)));
   await db.delete(rooms).where(and(eq(rooms.id, roomId), eq(rooms.schoolId, school.id)));
   revalidatePath("/settings");
-}
-
-export async function setClassRoom(slug: string, classId: string, f: FormData) {
-  const { school } = await requireSchool(slug, ["admin"]);
-  await db.update(classes).set({ roomId: String(f.get("roomId") || "") || null })
-    .where(and(eq(classes.id, classId), eq(classes.schoolId, school.id)));
-  revalidatePath("/settings");
+  redirect(withFlash("/settings?s=rooms", "Room removed."));
 }

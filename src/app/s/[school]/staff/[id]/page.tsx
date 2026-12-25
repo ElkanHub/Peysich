@@ -1,6 +1,6 @@
 import { Phone } from "lucide-react";
 import { fmtDate } from "@/lib/day";
-import { Facts, Fold, PersonHeader } from "@/ui/person";
+import { Facts, PersonHeader } from "@/ui/person";
 import { schoolToday } from "@/core/clock";
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
@@ -10,7 +10,9 @@ import { staff, subjects, staffTeaching } from "@/db/schema";
 import { getStructure } from "@/core/academics";
 import { requireSchool } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
-import { Card, Field, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { ConfirmButton } from "@/ui/confirm";
+import { Card, Field, RowList, SectionHead, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { ResetPasswordButton } from "@/ui/issue-login";
 import { StaffLoginButton } from "../login-button";
 import { SubmitButton } from "@/ui/feedback";
@@ -66,6 +68,7 @@ export default async function StaffFile({ params }: {
   const periods = { n: S.entries.filter((e) => S.teacherFor(e.classId, e.subjectId, e.teacherId) === id).length };
   const photoUrl = s.photoUrl && r2Enabled ? await presignDownload(s.photoUrl) : null;
   const initials = s.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
+  const say = (...v: (string | null)[]) => v.filter(Boolean).join(", ") || "Not filled in";
   const save = (card: string) => updateStaffCard.bind(null, slug, id, card);
   const sigUrl = s.signatureKey && r2Enabled ? await presignDownload(s.signatureKey).catch(() => null) : null;
 
@@ -109,17 +112,21 @@ export default async function StaffFile({ params }: {
                 <ResetPasswordButton slug={slug} kind="staff" id={s.id} />
               </div>
             ) : (
-              <form action={save("access")} className="mt-2.5 grid gap-2.5">
-                <Field label="What they can open">
-                  <select name="staffRole" defaultValue={s.staffRole} className={inputCls}>
-                    {Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
-                </Field>
-                <div className="flex items-center justify-between">
-                  <SubmitButton className={btnGhostCls} pendingText="Saving…">Save</SubmitButton>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[14.5px]">
+                <span className="text-muted-foreground">Would open: {ROLE_LABEL[s.staffRole] ?? s.staffRole}</span>
+                <span className="flex flex-wrap items-center gap-2">
+                  <Sheet id="access" look="ghost" label="Change" title="What they can open">
+                    <SheetForm action={save("access")} save="Save">
+                      <Field label="Their login opens">
+                        <select name="staffRole" defaultValue={s.staffRole} className={inputCls}>
+                          {Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                        </select>
+                      </Field>
+                    </SheetForm>
+                  </Sheet>
                   {s.staffRole !== "none" && <StaffLoginButton slug={slug} id={s.id} />}
-                </div>
-              </form>
+                </span>
+              </div>
             )}
           </Card>
           <ChannelsCard slug={slug} ownerKind="staff" ownerId={s.id} back={`/staff/${s.id}`} />
@@ -153,28 +160,27 @@ export default async function StaffFile({ params }: {
           )}
         </div>
 
-        <Card className="md:col-span-2">
-          <h2 className="text-[16px] font-semibold">Add or change details</h2>
-          <div className="mt-1">
-            <Group title="Name, phone and contact">
-          <form action={save("personal")} className="mt-3 grid grid-cols-2 gap-2.5">
-            <Field label="Full name"><input name="name" defaultValue={s.name} required className={inputCls} /></Field>
-            <Field label="Phone"><input name="phone" defaultValue={s.phone ?? ""} className={inputCls} /></Field>
-            <Field label="Email"><input name="email" type="email" defaultValue={s.email ?? ""} className={inputCls} /></Field>
-            <Field label="Date of birth"><input name="dob" type="date" defaultValue={s.dob ?? ""} className={inputCls} /></Field>
-            <Field label="Nationality"><input name="nationality" defaultValue={s.nationality ?? ""} className={inputCls} /></Field>
-            <Field label="National ID"><input name="idNumber" defaultValue={s.idNumber ?? ""} className={inputCls} /></Field>
-            <Field label="Address"><input name="address" defaultValue={s.address ?? ""} className={inputCls} /></Field>
-            <div />
-            <Field label="Emergency name"><input name="emergencyName" defaultValue={s.emergencyName ?? ""} className={inputCls} /></Field>
-            <Field label="Emergency phone"><input name="emergencyPhone" defaultValue={s.emergencyPhone ?? ""} className={inputCls} /></Field>
-            <SubmitButton className={btnGhostCls + " col-span-2"} pendingText="Saving…">Save</SubmitButton>
-          </form>
-            </Group>
-            <Group title="Employment">
-              <form action={save("employment")} className="grid grid-cols-2 gap-2.5">
-                <Field label="Employee ID"><input name="staffNo" defaultValue={s.staffNo ?? ""} className={inputCls} /></Field>
-                <Field label="Job title"><input name="designation" defaultValue={s.designation ?? ""} placeholder="Lead Teacher · Head Cook · Driver" className={inputCls} /></Field>
+        <div className="md:col-span-2">
+          <SectionHead title="Add or change details" className="mt-2" />
+          <RowList>
+            <Sheet id="contact" look="row" rowTitle="Name, phone and contact" rowSub={say(s.phone, s.email)} title="Name, phone and contact">
+              <SheetForm action={save("personal")} save="Save">
+                <Field label="Full name"><input name="name" defaultValue={s.name} required className={inputCls} /></Field>
+                <Field label="Phone"><input name="phone" type="tel" defaultValue={s.phone ?? ""} className={inputCls} /></Field>
+                <Field label="Email"><input name="email" type="email" defaultValue={s.email ?? ""} className={inputCls} /></Field>
+                <Field label="Date of birth"><input name="dob" type="date" defaultValue={s.dob ?? ""} className={inputCls} /></Field>
+                <Field label="Address"><input name="address" defaultValue={s.address ?? ""} className={inputCls} /></Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Nationality"><input name="nationality" defaultValue={s.nationality ?? ""} className={inputCls} /></Field>
+                  <Field label="National ID"><input name="idNumber" defaultValue={s.idNumber ?? ""} className={inputCls} /></Field>
+                  <Field label="Emergency name"><input name="emergencyName" defaultValue={s.emergencyName ?? ""} className={inputCls} /></Field>
+                  <Field label="Emergency phone"><input name="emergencyPhone" type="tel" defaultValue={s.emergencyPhone ?? ""} className={inputCls} /></Field>
+                </div>
+              </SheetForm>
+            </Sheet>
+            <Sheet id="job" look="row" rowTitle="Their job" rowSub={say(s.designation ?? TYPE_LABEL[s.staffType], s.staffNo)} title="Their job">
+              <SheetForm action={save("employment")} save="Save">
+                <Field label="Job title"><input name="designation" defaultValue={s.designation ?? ""} placeholder="Lead teacher, head cook, driver" className={inputCls} /></Field>
                 <Field label="What they do">
                   <select name="staffType" defaultValue={s.staffType} className={inputCls}>
                     <option value="teaching">Teacher</option>
@@ -182,100 +188,75 @@ export default async function StaffFile({ params }: {
                     <option value="support">Support</option>
                   </select>
                 </Field>
-                <Field label="Employment">
+                <Field label="Hours">
                   <select name="employmentType" defaultValue={s.employmentType} className={inputCls}>
                     <option value="full_time">Full-time</option>
                     <option value="part_time">Part-time</option>
                     <option value="contract">Contract</option>
                   </select>
                 </Field>
-                <Field label="Joined"><input name="joinedOn" type="date" defaultValue={s.joinedOn ?? ""} className={inputCls} /></Field>
-                <Field label="Probation ends"><input name="probationEnd" type="date" defaultValue={s.probationEnd ?? ""} className={inputCls} /></Field>
-                <SubmitButton className={btnGhostCls + " col-span-2 mt-1"} pendingText="Saving…">Save</SubmitButton>
-              </form>
-            </Group>
-
+                <Field label="Staff number"><input name="staffNo" defaultValue={s.staffNo ?? ""} className={inputCls} /></Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Joined"><input name="joinedOn" type="date" defaultValue={s.joinedOn ?? ""} className={inputCls} /></Field>
+                  <Field label="Probation ends"><input name="probationEnd" type="date" defaultValue={s.probationEnd ?? ""} className={inputCls} /></Field>
+                </div>
+              </SheetForm>
+            </Sheet>
             {teaching && (
-              <Group title="Qualifications">
-                <form action={save("qualifications")} className="grid grid-cols-2 gap-2.5">
+              <Sheet id="qualifications" look="row" rowTitle="Qualifications" rowSub={say(s.qualification, s.institution)} title="Qualifications">
+                <SheetForm action={save("qualifications")} save="Save">
                   <Field label="Highest qualification"><input name="qualification" defaultValue={s.qualification ?? ""} placeholder="B.Ed Basic Education" className={inputCls} /></Field>
-                  <Field label="Institution"><input name="institution" defaultValue={s.institution ?? ""} className={inputCls} /></Field>
-                  <Field label="Teacher licence / GES no."><input name="licenseNo" defaultValue={s.licenseNo ?? ""} className={inputCls} /></Field>
-                  <div />
-                  <div className="col-span-2">
-                    <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Subjects qualified to teach</p>
-                    {subs.length === 0
-                      ? <p className="text-sm text-muted-foreground">Set up subjects in Settings first.</p>
-                      : (
-                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                          {subs.map((sub) => (
-                            <label key={sub.id} className="flex items-center gap-2 text-sm">
-                              <input type="checkbox" name={`comp_${sub.name}`}
-                                defaultChecked={s.competencies.includes(sub.name)} /> {sub.name}
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                  </div>
-                  <SubmitButton className={btnGhostCls + " col-span-2 mt-1"} pendingText="Saving…">Save</SubmitButton>
-                </form>
-              </Group>
+                  <Field label="Where from"><input name="institution" defaultValue={s.institution ?? ""} className={inputCls} /></Field>
+                  <Field label="Teacher licence or GES number"><input name="licenseNo" defaultValue={s.licenseNo ?? ""} className={inputCls} /></Field>
+                  <fieldset>
+                    <legend className="mb-1 text-[14px] font-medium text-foreground/80">Can teach</legend>
+                    {subs.length === 0 ? <p className="text-[14.5px] text-muted-foreground">Add your subjects under School settings first.</p> : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2">
+                        {subs.map((sub) => (
+                          <label key={sub.id} className="flex min-h-11 items-center gap-2.5 text-[15px]">
+                            <input type="checkbox" name={`comp_${sub.name}`} defaultChecked={s.competencies.includes(sub.name)} /> {sub.name}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </fieldset>
+                </SheetForm>
+              </Sheet>
             )}
-
-            <Group title="Bank & SSNIT">
-              <p className="mb-2.5 text-[13px] text-muted-foreground">Visible to school admins only.</p>
-              <form action={save("payroll")} className="grid grid-cols-2 gap-2.5">
+            <Sheet id="pay" look="row" rowTitle="Pay, bank and SSNIT" rowSub={s.salaryPesewas != null ? `${ghs(s.salaryPesewas)} a month` : say(s.bankName)} title="Pay, bank and SSNIT" sub="Only school admins see this.">
+              <SheetForm action={save("payroll")} save="Save">
+                <Field label="Monthly salary in GHS"><input name="salaryGhs" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={s.salaryPesewas ? s.salaryPesewas / 100 : ""} className={inputCls} /></Field>
                 <Field label="Bank"><input name="bankName" defaultValue={s.bankName ?? ""} className={inputCls} /></Field>
                 <Field label="Branch"><input name="bankBranch" defaultValue={s.bankBranch ?? ""} className={inputCls} /></Field>
-                <Field label="Account no."><input name="accountNo" defaultValue={s.accountNo ?? ""} className={inputCls} /></Field>
-                <Field label="SSNIT"><input name="ssnitNo" defaultValue={s.ssnitNo ?? ""} className={inputCls} /></Field>
+                <Field label="Account number"><input name="accountNo" defaultValue={s.accountNo ?? ""} className={inputCls} /></Field>
+                <Field label="SSNIT number"><input name="ssnitNo" defaultValue={s.ssnitNo ?? ""} className={inputCls} /></Field>
                 <Field label="TIN"><input name="tinNo" defaultValue={s.tinNo ?? ""} className={inputCls} /></Field>
-                <Field label="Monthly salary (GHS)">
-                  <input name="salaryGhs" type="number" step="0.01" min="0"
-                    defaultValue={s.salaryPesewas ? s.salaryPesewas / 100 : ""} className={inputCls} />
-                </Field>
-                <SubmitButton className={btnGhostCls + " col-span-2 mt-1"} pendingText="Saving…">Save</SubmitButton>
-              </form>
-              {s.salaryPesewas != null && (
-                <p className="mt-2 text-[13px] text-muted-foreground" data-nums="">Current: {ghs(s.salaryPesewas)}/month</p>
-              )}
-            </Group>
-
-            <Group title="Photo">
+              </SheetForm>
+            </Sheet>
+            <Sheet id="photo" look="row" rowTitle="Photo" rowSub={photoUrl ? "Added" : "Not added yet"} title="Photo">
               <StaffPhotoUploader slug={slug} staffId={id} enabled={r2Enabled} currentUrl={photoUrl} initials={initials} />
-            </Group>
-
-            <Group title="Signature">
-              <DocImageUploader slug={slug} slot={`staff:${id}`} label="Signature"
-                hint="signs report cards as Class Teacher / Form Master — draw it, sign on a phone, or upload"
+            </Sheet>
+            <Sheet id="signature" look="row" rowTitle="Signature" rowSub={s.signatureKey ? "Added. It signs report cards" : "Not added yet. It signs report cards"} title="Signature" sub="Printed on report cards as class teacher or form master.">
+              <DocImageUploader slug={slug} slot={`staff:${id}`} label="Signature" hint="Draw it, sign on a phone, or upload a picture"
                 enabled={r2Enabled} currentUrl={sigUrl} />
               {s.signatureKey && (
-                <form action={clearDocImage.bind(null, slug, `staff:${id}` as const)} className="mt-1">
-                  <SubmitButton className="text-[12.5px] text-danger underline-offset-2 hover:underline"
-                    pendingText="Removing…">Remove signature</SubmitButton>
+                <form action={clearDocImage.bind(null, slug, `staff:${id}` as const)}>
+                  <ConfirmButton danger className={btnGhostCls + " text-danger"} title="Remove this signature?" body="Report cards print without it until another is added." confirmLabel="Remove it">Remove signature</ConfirmButton>
                 </form>
               )}
-            </Group>
-          </div>
-        </Card>
-
-        {s.status === "active" && (
-          <Card className="py-1 md:col-span-2"><Fold title={<span className="text-danger">{s.name.split(" ")[0]} is leaving the school</span>}>
-            <p className="text-[14.5px] text-muted-foreground">Their record is kept, and their classes and subjects become free for someone else. You can undo it.</p>
-            <form action={markStaffLeft.bind(null, slug, id)} className="mt-3 grid grid-cols-2 gap-2.5">
-              <Field label="Last working day">
-                <input name="exitDate" type="date" defaultValue={schoolToday(school)} className={inputCls} />
-              </Field>
-              <Field label="Note"><input name="exitNote" placeholder="Resigned — relocating" className={inputCls} /></Field>
-              <SubmitButton className={btnGhostCls + " col-span-2 text-danger"} pendingText="Recording…">
-                Mark as left
-              </SubmitButton>
-            </form>
-          </Fold></Card>
-        )}
+            </Sheet>
+          </RowList>
+          {s.status === "active" && (
+            <Sheet id="exit" look="danger" className="mt-5" label={`${s.name.split(" ")[0]} is leaving the school`} title={`${s.name.split(" ")[0]} is leaving`} sub="Their record is kept, and you can undo it.">
+              <SheetForm action={markStaffLeft.bind(null, slug, id)} save="Mark as left" danger>
+                <Field label="Last working day"><input name="exitDate" type="date" defaultValue={schoolToday(school)} className={inputCls} /></Field>
+                <Field label="Note" optional><input name="exitNote" className={inputCls} /></Field>
+                <p className="text-[14.5px] text-muted-foreground">Their classes and subjects become free for someone else.</p>
+              </SheetForm>
+            </Sheet>
+          )}
+        </div>
       </div>
     </div>
   );
 }
-
-const Group = Fold;

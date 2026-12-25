@@ -12,8 +12,8 @@ import { termState } from "@/core/terms";
 import { TermBanner } from "@/ui/term-banner";
 import { getStructure, SECTIONS, SECTION_LABELS, type Section } from "@/core/academics";
 import { getReportConfig, REPORT_CONFIG_LABELS, REPORT_CONFIG_DEFAULTS, type ReportConfig } from "@/modules/assessment/report-config";
-import { Card, PageHeader, Empty, Row, SectionHead, Tabs, btnCls, btnGhostCls } from "@/ui/kit";
-import { SubmitButton } from "@/ui/feedback";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Card, Field, PageHeader, Empty, Row, RowList, SectionHead, Tabs, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
 import { ConfirmButton } from "@/ui/confirm";
 import { cn } from "@/lib/utils";
 import { releaseComponent, releaseTermReports, releasePreschoolReports, saveReportConfig, unlockScores } from "./actions";
@@ -151,12 +151,23 @@ export default async function Reports({ params, searchParams }: {
   return (
     <div>
       <PageHeader title="Report cards" sub="Send results to parents, and find any card already sent."
-        action={<TermPicker terms={await pickerTerms(school.id, term.id)} active={term.id} />} />
+        action={view === "design" ? (
+          <Sheet id="design" label="Choose what shows" title="What every report card shows">
+            <SheetForm action={saveReportConfig.bind(null, slug)} save="Save">
+              <div className="divide-y divide-border">
+                {(Object.keys(REPORT_CONFIG_DEFAULTS) as (keyof ReportConfig)[]).map((k) => (
+                  <label key={k} className="flex min-h-12 items-center gap-3 text-[15.5px]"><input type="checkbox" name={`cfg_${k}`} defaultChecked={cfg[k]} /> {REPORT_CONFIG_LABELS[k]}</label>
+                ))}
+              </div>
+            </SheetForm>
+          </Sheet>
+        ) : undefined} />
       <Tabs active={view} tabs={[
         { key: "send", label: viewingPast ? "What was sent" : "Send", href: `/reports?t=${term.id}` },
         { key: "records", label: "Children", href: `/reports?v=records&t=${term.id}` },
         ...(viewingPast ? [] : [{ key: "design", label: "Design", href: "/reports?v=design" }]),
       ]} />
+      {view !== "design" && <TermPicker className="mb-4" terms={await pickerTerms(school.id, term.id)} active={term.id} />}
       {viewingPast && <TermBanner term={{ ...term, state: termState(term, schoolToday(school)), year: { name: yearName.get(term.yearId) ?? "" } }} />}
 
       {/* ── what goes to parents: the report cards first, each class test under them ── */}
@@ -234,56 +245,27 @@ export default async function Reports({ params, searchParams }: {
             {/* unlock — the lock is on the term, so this reopens every class; the
                 class named here is what the audit line records */}
             {!viewingPast && term.scoresLocked && (
-              <form action={unlockScores.bind(null, slug)} className="mt-3 rounded-lg border border-border bg-muted/40 p-3">
-                <p className="text-[14px] font-semibold">Unlock a class</p>
-                <p className="mt-0.5 text-[13px] text-muted-foreground">
-                  Need to change a score after sending? Scores are locked for the whole term, so
-                  unlocking reopens every class — say which one and why; it is written down with your
-                  name and the time. Send the report cards again when the change is done.
-                </p>
-                <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
-                  <label className="flex flex-col gap-1 text-[13px] font-medium">
-                    Which class?
-                    <select name="classId" className="h-11 rounded-md border border-border bg-card px-2 text-sm font-normal sm:h-9">
-                      {allClasses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  </label>
-                  <label className="flex flex-1 flex-col gap-1 text-[13px] font-medium">
-                    Why?
-                    <input name="reason" required maxLength={200} placeholder="e.g. Maths exam mark entered wrongly for Ama"
-                      className="h-11 rounded-md border border-border bg-card px-2 text-sm font-normal sm:h-9" />
-                  </label>
-                  <SubmitButton className={bigGhost} pendingText="Unlocking…">Unlock scores</SubmitButton>
-                </div>
-              </form>
+              <div className="mt-6"><Sheet id="unlock" look="ghost" label="Unlock the scores" title="Unlock the scores" sub="To correct a mark after the report cards went out.">
+                <SheetForm action={unlockScores.bind(null, slug)} save="Unlock scores" pending="Unlocking…">
+                  <Field label="Which class is it for?"><select name="classId" className={inputCls}>{allClasses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+                  <Field label="Why?"><input name="reason" required maxLength={200} placeholder="Maths exam mark entered wrongly for Ama" className={inputCls} /></Field>
+                  <p className="text-[14.5px] text-muted-foreground">Every class opens again, because the whole term is locked together. The reason is written down with your name. Send the report cards again when the change is done.</p>
+                </SheetForm>
+              </Sheet></div>
             )}
           </div>
         </div>
       </section>}
 
       {/* ── how the paper looks ── */}
-      {view === "design" && <Card className="mb-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="font-semibold">What shows on the report card</h2>
-          <Link href="/settings?s=identity" className="text-[13.5px] font-medium text-primary">
-            Change the crest and colour →
-          </Link>
-        </div>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Tick what every card should show.
-        </p>
-        <form action={saveReportConfig.bind(null, slug)} className="mt-3">
-          <div className="grid gap-1.5 sm:grid-cols-2">
-            {(Object.keys(REPORT_CONFIG_DEFAULTS) as (keyof ReportConfig)[]).map((k) => (
-              <label key={k} className="flex items-center gap-2 min-h-11 rounded-md border border-border px-3 text-[15px]">
-                <input type="checkbox" name={`cfg_${k}`} defaultChecked={cfg[k]} />
-                {REPORT_CONFIG_LABELS[k]}
-              </label>
-            ))}
-          </div>
-          <SubmitButton className={cn(bigBtn, "mt-3")} pendingText="Saving…">Save</SubmitButton>
-        </form>
-      </Card>}
+      {view === "design" && <>
+        <RowList>
+          {(Object.keys(REPORT_CONFIG_DEFAULTS) as (keyof ReportConfig)[]).map((k) => (
+            <Row key={k} title={REPORT_CONFIG_LABELS[k]} trailing={<span className={cfg[k] ? "text-[14.5px] font-medium text-success" : "text-[14.5px] text-muted-foreground"}>{cfg[k] ? "Shown" : "Hidden"}</span>} />
+          ))}
+        </RowList>
+        <p className="mt-3 px-1"><Link href="/settings?s=identity" className="text-[14.5px] font-medium text-primary">Change the crest and colour</Link></p>
+      </>}
 
       {/* ── read-only records browser ── */}
       {view === "records" && <Card>

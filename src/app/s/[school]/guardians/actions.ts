@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { guardians, students, studentGuardians } from "@/db/schema";
+import { findChild } from "@/core/find-child";
 import { requireSchool } from "@/core/school-context";
 import { uid } from "@/lib/utils";
 
@@ -43,15 +44,15 @@ export async function updateGuardian(slug: string, id: string, f: FormData) {
 }
 
 /** Link an existing student to this guardian (guardian-profile side). */
-export async function linkChild(slug: string, guardianId: string, studentId: string) {
+export async function linkChild(slug: string, guardianId: string, f: FormData) {
   const { school } = await ownGuardian(slug, guardianId);
-  const [s] = await db.select({ id: students.id }).from(students)
-    .where(and(eq(students.id, studentId), eq(students.schoolId, school.id)));
-  if (!s) return;
+  const kid = await findChild(school.id, f.get("child"));
+  if ("error" in kid) redirect(withFlash(`/guardians/${guardianId}`, kid.error, { error: true }));
+  const studentId = kid.id;
   await db.insert(studentGuardians)
     .values({ studentId, guardianId, isPrimary: false }).onConflictDoNothing();
   touch(guardianId, studentId);
-  redirect(`/guardians/${guardianId}?flash=linked`);
+  redirect(withFlash(`/guardians/${guardianId}`, `${kid.name} linked.`));
 }
 
 export async function unlinkChild(slug: string, guardianId: string, studentId: string) {
@@ -96,8 +97,10 @@ export async function addGuardianToStudent(slug: string, studentId: string, f: F
     });
     [g] = await db.select().from(guardians).where(eq(guardians.id, gid));
   }
-  await db.insert(studentGuardians)
-    .values({ studentId, guardianId: g.id, isPrimary: f.get("isPrimary") === "on" })
-    .onConflictDoNothing();
+  const main = f.get("isPrimary") === "on"; // a child has one main contact
+  if (main) await db.update(studentGuardians).set({ isPrimary: false }).where(eq(studentGuardians.studentId, studentId));
+  await db.insert(studentGuardians).values({ studentId, guardianId: g.id, isPrimary: main })
+    .onConflictDoUpdate({ target: [studentGuardians.studentId, studentGuardians.guardianId], set: main ? { isPrimary: true } : { guardianId: g.id } });
   touch(g.id, studentId);
+  redirect(withFlash(`/students/${studentId}`, `${g.name} added.`));
 }

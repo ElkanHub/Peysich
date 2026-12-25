@@ -13,7 +13,7 @@ import { emergencyContext } from "./context";
  *  an empty wallet. The record of it stays in the app as a `messages` row. */
 export async function sendEmergency(slug: string, id: string, f: FormData) {
   const { school, user, s, parents } = await emergencyContext(slug, id);
-  const back = `/students/${id}/emergency`;
+  const back = `/students/${id}`;
   const kind = EMERGENCIES.find(([k]) => k === f.get("reason"))?.[0];
   if (!kind) redirect(withFlash(back, "Choose what has happened first. Nothing was sent.", { error: true }));
   if (!parents.length) redirect(withFlash(back, "No parent is on this child's file. Call the emergency contact.", { error: true }));

@@ -27,18 +27,18 @@ export async function createHomework(slug: string, f: FormData) {
   const title = String(f.get("title") || "").trim();
   const dueDate = String(f.get("dueDate") || "");
   const back = `/homework`;
-  if (!title) redirect(withFlash(`${back}?new=1`, "Say what the homework is.", { error: true }));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) redirect(withFlash(`${back}?new=1`, "Pick a due date.", { error: true }));
-  if (!subjectId) redirect(withFlash(`${back}?new=1`, "Pick a subject.", { error: true }));
+  if (!title) redirect(withFlash(back, "Say what the homework is.", { error: true }));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) redirect(withFlash(back, "Pick a due date.", { error: true }));
+  if (!subjectId) redirect(withFlash(back, "Pick a subject.", { error: true }));
   const scope = await getTeacherScope(school.id, user.id);
   if (!scope?.allClassIds.has(classId))
-    redirect(withFlash(`${back}?new=1`, "That isn't one of your classes.", { error: true }));
+    redirect(withFlash(back, "That isn't one of your classes.", { error: true }));
   // the pair must match: a subject you teach in THIS class, or any subject of your homeroom
   const { getStructure } = await import("@/core/academics");
   const S = await getStructure(school.id);
   const allowed = scope.cells.some((c) => c.classId === classId && c.subjectId === subjectId)
     || (scope.homeroomIds.has(classId) && S.effectiveSubjectIds(classId).includes(subjectId));
-  if (!allowed) redirect(withFlash(`${back}?new=1`, "You don't teach that subject in that class.", { error: true }));
+  if (!allowed) redirect(withFlash(back, "You don't teach that subject in that class.", { error: true }));
 
   await db.insert(assignments).values({
     id: uid(), schoolId: school.id, classId, subjectId, title,

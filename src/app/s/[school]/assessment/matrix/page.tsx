@@ -18,7 +18,7 @@ export default async function MissingScores({ params }: { params: Promise<{ scho
   const { school } = await requireModule(slug, "assessment", ["admin"]);
   const term = await getCurrentTerm(school.id);
   if (!term) return (
-    <div><PageHeader title="Scores still missing" back={{ href: "/assessment", label: "Scores" }} />
+    <div><PageHeader title="Scores still missing" />
       <Empty state="welcome" title="Set your term dates first" hint="Scores belong to a term." action={<Link href="/settings?s=calendar" className={btnCls}>Set the dates</Link>} /></div>
   );
   const [S, rosters, { sheets, missing, have }, plan] = await Promise.all([
@@ -37,7 +37,7 @@ export default async function MissingScores({ params }: { params: Promise<{ scho
 
   return (
     <div>
-      <PageHeader title="Scores still missing" back={{ href: "/assessment", label: "Scores" }}
+      <PageHeader title="Scores still missing"
         sub={missing.length ? `${sheets.length - missing.length} of ${sheets.length} exam sheets are in${due ? `. Due ${fmtDate(due, { weekday: true })}` : ""}.` : undefined} />
       {missing.length === 0 ? (
         <Empty state="saved" title="Every exam sheet is in" hint="You can send the report cards now." action={<Link href="/reports" className={btnCls}>Go to report cards</Link>} />

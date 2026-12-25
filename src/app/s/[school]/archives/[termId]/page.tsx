@@ -43,7 +43,8 @@ export default async function TermArchive({ params, searchParams }: {
 
   if (active) return (
     <div>
-      <PageHeader back={{ href: `/archives/${termId}`, label: title }} title={active.title} sub="Kept as it was. Read only." action={picker} />
+      <PageHeader title={active.title} sub="Kept as it was. Read only." />
+      <div className="mb-4">{picker}</div>
       <Panel key={`${termId}:${active.section}`} what={active.title.toLowerCase()} rows={8}>
         <Rows schoolId={school.id} termId={termId} section={active.section} columns={active.columns} q={sp.q} page={Math.max(1, Number(sp.page) || 1)} mine={mine} title={active.title} term={title} />
       </Panel>
@@ -57,7 +58,8 @@ export default async function TermArchive({ params, searchParams }: {
   const empty = index.filter((s) => !s.count).map((s) => s.title);
   return (
     <div className="max-w-3xl">
-      <PageHeader back={{ href: "/archives", label: "Archives" }} title={title} sub={`${fmtDay(term.startsAt)} to ${fmtDay(term.endsAt)}${term.closedBy ? ` · closed by ${term.closedBy}` : ""}`} action={picker} />
+      <PageHeader title={title} sub={`${fmtDay(term.startsAt)} to ${fmtDay(term.endsAt)}${term.closedBy ? ` · closed by ${term.closedBy}` : ""}`} />
+      <div className="mb-4">{picker}</div>
       {sum && (
         <StatStrip cols={mine ? 3 : 4}>
           <Stat label="On roll" value={String(sum.students)} />

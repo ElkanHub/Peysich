@@ -19,7 +19,7 @@ export function SchoolColorPicker({ defaultValue }: { defaultValue: string }) {
       {SEEDS.map(([hex, name]) => (
         <button key={hex} type="button" title={name}
           onClick={() => { if (inputRef.current) inputRef.current.value = hex; setColor(hex); }}
-          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px] font-medium transition-colors ${
+          className={`flex items-center gap-1.5 rounded-full border min-h-10 px-3 text-[14px] font-medium transition-colors ${
             color.toUpperCase() === hex ? "border-primary/50 bg-brand-container text-on-brand-container" : "border-border hover:bg-muted"}`}>
           <span className="h-3.5 w-3.5 rounded-full" style={{ background: hex }} />
           {name}

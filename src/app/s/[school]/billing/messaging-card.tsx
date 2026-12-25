@@ -7,6 +7,7 @@ import {
   ensureStartingCredit, getBalance, getPrices, ghs, heldCount, lastsFor, MIN_TOPUP_PESEWAS, smsFor, smsPace,
   TOPUP_PRESETS_GHS, usageSince, withPaystackFee,
 } from "@/messaging/wallet";
+import { Sheet } from "@/ui/sheet";
 import { Card, StateArt, btnGhostCls, inputCls } from "@/ui/kit";
 import { cn } from "@/lib/utils";
 
@@ -75,11 +76,11 @@ export async function MessagingCard({ slug, schoolId }: { slug: string; schoolId
         </div>
       )}
 
-      <form action={startWalletTopUp.bind(null, slug)} className="mt-5 rounded-lg bg-muted/60 p-4">
-        <p className="text-[16px] font-semibold">Top up</p>
+      <div className="mt-5"><Sheet id="topup" hold label="Top up SMS" title="Top up SMS" sub={`You have ${sms.toLocaleString()} SMS now. Credit never expires.`}>
+      <form action={startWalletTopUp.bind(null, slug)} className="flex flex-1 flex-col">
         {onlinePayEnabled ? (
           <>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="mt-2 grid grid-cols-2 gap-2">
               {TOPUP_PRESETS_GHS.map((a) => {
                 const { charge } = withPaystackFee(a * 100, feeBps);
                 return (
@@ -98,7 +99,7 @@ export async function MessagingCard({ slug, schoolId }: { slug: string; schoolId
             </div>
             <p className="mt-2 text-[13px] text-muted-foreground">
               GHS 20 buys {smsFor(2000, price).toLocaleString()} SMS. Paystack&apos;s {(feeBps / 100).toFixed(2)}% fee is added at checkout.
-              Pay by MoMo or card on the next screen. Credit never expires.
+              Pay by MoMo or card on the next screen.
             </p>
           </>
         ) : (
@@ -107,6 +108,7 @@ export async function MessagingCard({ slug, schoolId }: { slug: string; schoolId
           </p>
         )}
       </form>
+      </Sheet></div>
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <div>

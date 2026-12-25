@@ -393,10 +393,23 @@ a:has(> [data-pending]) { opacity: .5; }
 @supports not (animation-timeline: scroll()) { .home-photo { position: absolute; } }
 @media (prefers-reduced-motion: reduce) { @keyframes photo-away { to { opacity: 0; } } }
 
-/* a panel that rises from the bottom of a phone, where the thumb is */
-@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
-.sheet-up { animation: sheet-up .2s cubic-bezier(.32,.72,0,1); }
-@media (prefers-reduced-motion: reduce) { .sheet-up { animation: none; } }
+/* the side panel (ui/sheet.tsx): every form in the app slides in from the right.
+   A phone gives it the whole screen, a desktop keeps the page in sight beside it */
+.sheet {
+  position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0; border: 0;
+  width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh;
+  color: var(--foreground); background: var(--card); box-shadow: var(--shadow-lg);
+  font-size: 16px; animation: sheet-in .24s cubic-bezier(.32,.72,0,1);
+}
+.sheet-still, .sheet-still::backdrop { animation: none; }
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet::backdrop { background: rgb(20 12 18 / .45); animation: sheet-dim .2s ease-out; }
+.sheet.leaving { transform: translateX(100%); transition: transform .17s ease-in; animation: none; }
+.sheet.leaving::backdrop { opacity: 0; transition: opacity .17s; }
+@media (width >= 40rem) { .sheet { width: 460px; } .sheet-wide { width: 640px; } }
+@keyframes sheet-in { from { transform: translateX(100%); } }
+@keyframes sheet-dim { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sheet, .sheet::backdrop { animation: none; } .sheet.leaving { transition: none; } }
 
 /* stats on a phone: one panel, a hairline between numbers, all of them in view */
 @media (width < 48rem) {

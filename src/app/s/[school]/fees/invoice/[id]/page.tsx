@@ -13,6 +13,7 @@ import { ghs } from "@/modules/fees/config";
 import { PaymentForm } from "@/modules/fees/payment-form";
 import { emailInvoice, recordPayment } from "../../actions";
 import { PrintButton } from "@/ui/print-button";
+import { Sheet } from "@/ui/sheet";
 import { Card, Badge, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 
@@ -49,7 +50,6 @@ export default async function InvoicePage({ params }: {
   return (
     <div className="mx-auto max-w-3xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Link href="/fees" className="inline-flex h-11 items-center text-[14.5px] font-medium text-primary">← Fees</Link>
         <div className="flex flex-wrap items-center gap-2">
           <PrintButton className={big} />
           <a href={`/api/fees/pdf/invoice/${d.invoice.id}`} target="_blank" className={big}>Download PDF</a>
@@ -65,7 +65,7 @@ export default async function InvoicePage({ params }: {
       {/* ── the cashier's job comes first: save the payment ── */}
       {isAdmin && (
         <Card className="mb-5 print:hidden">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="text-[14.5px] text-muted-foreground">
             {d.student.firstName} {d.student.lastName} · {d.className ?? "—"} · {d.termName}
           </p>
           <h2 className="mt-1 text-[22px] font-bold" data-nums="">
@@ -76,19 +76,15 @@ export default async function InvoicePage({ params }: {
               <Link href={`/fees/invoice/${moved.id}`} className="font-semibold text-primary">Open that bill →</Link></p>
           ) : canRecord ? (
             owing > 0 || pays.length === 0 ? (
-              <PaymentForm action={recordPayment.bind(null, slug, d.invoice.id)}
-                owingGhs={owing ? (owing / 100).toFixed(2) : ""} />
+              <div className="mt-3"><Sheet id="pay" label="Record a payment" title="Record a payment" sub={`${d.student.firstName} ${d.student.lastName}${owing ? `, owes ${ghs(owing)}` : ""}`}>
+                <PaymentForm action={recordPayment.bind(null, slug, d.invoice.id)} owingGhs={owing ? (owing / 100).toFixed(2) : ""} />
+              </Sheet></div>
             ) : (
               <p className="mt-2 text-sm text-muted-foreground">Nothing left to pay on this bill. Any extra would sit as credit on the child&apos;s balance.</p>
             )
           ) : (
             <p className="mt-2 text-sm text-muted-foreground">
               Your login cannot record payments. Ask the head to change it.
-            </p>
-          )}
-          {canRecord && owing > 0 && !moved && (
-            <p className="mt-2 text-[12.5px] text-muted-foreground">
-              Paying more than the balance becomes credit on the child&apos;s balance. A wrong entry is voided from its receipt, never deleted.
             </p>
           )}
         </Card>

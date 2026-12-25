@@ -78,7 +78,6 @@ export default async function ScorePage({ params, searchParams }: {
   return (
     <div>
       <PageHeader title={`${cls.name} · ${sub.name}`}
-back={{ href: isTeacher ? "/assessment" : `/assessment?c=${classId}`, label: isTeacher ? "Scores" : cls.name }}
         sub={`${roster.length} children, ${term.name}.`} />
 
       {sp.err && ERR[sp.err] && (

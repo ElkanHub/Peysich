@@ -80,8 +80,8 @@ export default async function Fees({ params, searchParams }: {
 
     return (
       <div className="max-w-3xl">
-      <PageHeader title="Fees" sub="Bills, receipts and the whole account, for each child"
-        action={<TermPicker terms={await pickerTerms(school.id, term.id)} active={term.id} />} />
+      <PageHeader title="Fees" sub="Bills, receipts and the whole account, for each child" />
+        <TermPicker className="mb-4" terms={await pickerTerms(school.id, term.id)} active={term.id} />
         <div className="chip-row mb-4 flex flex-wrap gap-2">
           {kids.map((k) => {
             const isActive = k.id === active.id;
@@ -324,11 +324,18 @@ export default async function Fees({ params, searchParams }: {
     <div className="max-w-4xl">
       <PageHeader title="Fees"
         sub={`${nBills} bill${nBills === 1 ? "" : "s"} in ${term.name}`}
-        action={<span className="flex flex-wrap gap-2 max-sm:w-full"><TermPicker terms={await pickerTerms(school.id, term.id)} active={term.id} drop={["page", "c"]} />
-          {canCatalog && !term.viewingPast && <Link href="/fees/setup" className={btnGhostCls + " h-10"}>Fee amounts</Link>}</span>} />
+        action={canCatalog && !term.viewingPast ? { href: "/fees/setup", label: "Fee amounts" } : undefined} />
       {term.viewingPast && <TermBanner term={term} />}
 
-      {nBills === 0 && !term.viewingPast && (
+      <Tabs active={tab} tabs={[
+        { key: "today", label: term.viewingPast ? "The term" : "Today", href: `/fees?tab=today${keep}` },
+        { key: "ledger", label: "Owing", href: `/fees?tab=ledger${keep}` },
+        ...(term.viewingPast ? [] : [{ key: "reminders", label: overdue.length ? `Late · ${overdue.length}` : "Late", href: "/fees?tab=reminders" }]),
+        ...(leavers.length && !term.viewingPast ? [{ key: "left", label: `Left · ${leavers.length}`, href: "/fees?tab=left" }] : []),
+      ]} />
+      <TermPicker className="mb-4" terms={await pickerTerms(school.id, term.id)} active={term.id} drop={["page", "c"]} />
+
+      {tab === "today" && nBills === 0 && !term.viewingPast && (
         <Card className="mb-5">
           <h2 className="text-[17px] font-semibold">{term.name} bills are not created yet.</h2>
           <p className="mt-1 text-[14px] text-muted-foreground">
@@ -342,7 +349,7 @@ export default async function Fees({ params, searchParams }: {
       )}
 
       {/* ── who is paying? ── */}
-      {!term.viewingPast && <Card className="mb-5">
+      {tab === "today" && !term.viewingPast && <Card className="mb-5">
         <form method="get" action="/fees">
           <label htmlFor="who" className="block text-[19px] font-bold">Who is paying?</label>
           <p className="mb-2 text-[14px] text-muted-foreground">Type the child&apos;s name.</p>
@@ -376,14 +383,14 @@ export default async function Fees({ params, searchParams }: {
               return (
                 <li key={r.id}>
                   {i ? (
-                    <Link href={`/fees/invoice/${i.id}`} className="flex min-h-14 items-center gap-3 py-2 hover:bg-muted/50">{inner}</Link>
+                    <Link href={`/fees/invoice/${i.id}${bal > 0 ? "?open=pay" : ""}`} className="flex min-h-14 items-center gap-3 py-2 hover:bg-muted/50">{inner}</Link>
                   ) : <div className="flex min-h-14 items-center gap-3 py-2">{inner}</div>}
                 </li>
               );
             })}
             {goneHits.map((l) => (
               <li key={l.id}>
-                <Link href={l.invoiceId ? `/fees/invoice/${l.invoiceId}` : `/students/${l.id}?tab=fees`} className="flex min-h-14 items-center gap-3 py-2 hover:bg-muted/50">
+                <Link href={l.invoiceId ? `/fees/invoice/${l.invoiceId}?open=pay` : `/students/${l.id}?tab=fees`} className="flex min-h-14 items-center gap-3 py-2 hover:bg-muted/50">
                   <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{l.firstName} {l.lastName}</span><span className="text-[13px] text-muted-foreground">Left the school {l.exitDate?.slice(0, 4)}</span></span>
                   <span className="text-right" data-nums=""><span className="block text-[16px] font-bold text-danger">owes {ghs(l.owes)}</span><span className="text-[13px] text-primary">Record payment →</span></span>
                 </Link>
@@ -393,13 +400,6 @@ export default async function Fees({ params, searchParams }: {
           </ul>
         )}
       </Card>}
-
-      <Tabs active={tab} tabs={[
-        { key: "today", label: term.viewingPast ? "The term" : "Today", href: `/fees?tab=today${keep}` },
-        { key: "ledger", label: "Owing", href: `/fees?tab=ledger${keep}` },
-        ...(term.viewingPast ? [] : [{ key: "reminders", label: overdue.length ? `Late · ${overdue.length}` : "Late", href: "/fees?tab=reminders" }]),
-        ...(leavers.length && !term.viewingPast ? [{ key: "left", label: `Left · ${leavers.length}`, href: "/fees?tab=left" }] : []),
-      ]} />
 
       {tab === "today" && <>
       <StatStrip className="mb-5">
@@ -521,7 +521,7 @@ export default async function Fees({ params, searchParams }: {
                   </span>
                 </span>
                 <Badge tone="danger">{daysLate(i.dueDate!)} day{daysLate(i.dueDate!) === 1 ? "" : "s"} late</Badge>
-                <Link href={`/fees/invoice/${i.id}`} className={bigGhost}>Record payment</Link>
+                <Link href={`/fees/invoice/${i.id}?open=pay`} className={bigGhost}>Record payment</Link>
               </div>
             ))}
           </div>

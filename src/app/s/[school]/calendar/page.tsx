@@ -1,4 +1,4 @@
-import { Fold } from "@/ui/person";
+import { ConfirmButton } from "@/ui/confirm";
 import { schoolNow } from "@/core/clock";
 import { getHolidayMap, isWeekend } from "@/core/calendar";
 import { plansOf } from "@/core/term-plan";
@@ -11,8 +11,8 @@ import { events, holidays, terms, academicYears, classes } from "@/db/schema";
 import { requireModule, getCurrentTerm } from "@/core/school-context";
 import { getParentChildren, getStudentSelf } from "@/core/portal";
 import { addCalendarEvent, addHoliday, removeHoliday } from "./actions";
-import { Card, Field, PageHeader, inputCls, btnCls } from "@/ui/kit";
-import { SubmitButton } from "@/ui/feedback";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Card, Field, PageHeader, inputCls, btnGhostCls } from "@/ui/kit";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"];
@@ -117,7 +117,48 @@ export default async function SchoolCalendar({ params, searchParams }: {
       <div>
         <PageHeader title="Calendar"
           sub={current ? `${current.year?.name} · ${current.name}` : "The school's year at a glance"}
-          action={isAdmin ? { href: "/calendar/plan", label: "Term plan" } : undefined} />
+          action={isAdmin ? (
+            <Sheet id="event" label="Add an event" title="Add an event" sub="Parents and staff see it in the app.">
+              <SheetForm action={addCalendarEvent.bind(null, slug)} save="Add to calendar" pending="Adding…">
+                <Field label="What is happening?"><input name="title" required className={inputCls} /></Field>
+                <Field label="When"><input name="startsAt" type="datetime-local" required className={inputCls} /></Field>
+                <Field label="Who it is for">
+                  <select name="classId" className={inputCls}>
+                    <option value="">Whole school</option>
+                    {cls.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </Field>
+              </SheetForm>
+            </Sheet>
+          ) : undefined} />
+        {isAdmin && (
+          <div className="mb-4 flex flex-wrap gap-2">
+            <Link href="/calendar/plan" className={btnGhostCls}>Term plan</Link>
+            <Sheet id="holiday" look="ghost" label="Mark a holiday" title="Mark a holiday" sub="No register is expected on that day.">
+              <SheetForm action={addHoliday.bind(null, slug)} save="Mark holiday" pending="Marking…">
+                <Field label="Name"><input name="name" required placeholder="Farmers' Day" className={inputCls} /></Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="From"><input name="from" type="date" required className={inputCls} /></Field>
+                  <Field label="To" optional><input name="to" type="date" className={inputCls} /></Field>
+                </div>
+              </SheetForm>
+            </Sheet>
+            {hols.length > 0 && (
+              <Sheet id="holidays" look="ghost" label="Holidays marked" title="Holidays marked" sub={`${hols.length} so far`}>
+                <ul className="divide-y divide-border">
+                  {[...hols].sort((a, b) => b.date.localeCompare(a.date)).map((h) => (
+                    <li key={h.id} className="flex min-h-13 items-center justify-between gap-3 py-1.5">
+                      <span className="min-w-0"><span className="block text-[15.5px] font-medium">{h.name}</span><span className="block text-[13.5px] text-muted-foreground" data-nums="">{fmtD(h.date)}</span></span>
+                      <form action={removeHoliday.bind(null, slug, h.id)}>
+                        <ConfirmButton danger className={btnGhostCls + " text-danger"} title={`Remove ${h.name}?`} body="Registers will be expected on that day again." confirmLabel="Remove it">Remove</ConfirmButton>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              </Sheet>
+            )}
+          </div>
+        )}
         <Card className="max-md:p-3">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold" data-nums="">{MONTHS[mm - 1]} {yy}</h2>
@@ -234,49 +275,6 @@ export default async function SchoolCalendar({ params, searchParams }: {
           </ul>
         </Card>
 
-        {isAdmin && (
-          <>
-            <Card className="py-1">
-              <Fold title="Add an event" hint="Parents and staff see it in the app">
-              <form action={addCalendarEvent.bind(null, slug)} className="mt-3 space-y-2.5">
-                <Field label="Title"><input name="title" required className={inputCls} /></Field>
-                <Field label="When"><input name="startsAt" type="datetime-local" required className={inputCls} /></Field>
-                <Field label="Who it concerns">
-                  <select name="classId" className={inputCls}>
-                    <option value="">Whole school</option>
-                    {cls.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                </Field>
-                <SubmitButton className={btnCls + " w-full"} pendingText="Adding…">Add to calendar</SubmitButton>
-              </form>
-              </Fold>
-            </Card>
-            <Card className="py-1">
-              <Fold title="Mark a holiday" hint="No registers on that day">
-              <form action={addHoliday.bind(null, slug)} className="mt-3 space-y-2.5">
-                <Field label="Name"><input name="name" required placeholder="Farmers' Day" className={inputCls} /></Field>
-                <div className="grid grid-cols-2 gap-2">
-                  <Field label="From"><input name="from" type="date" required className={inputCls} /></Field>
-                  <Field label="To (optional)"><input name="to" type="date" className={inputCls} /></Field>
-                </div>
-                <SubmitButton className={btnCls + " w-full"} pendingText="Marking…">Mark holiday</SubmitButton>
-              </form>
-              {hols.length > 0 && (
-                <ul className="mt-3 space-y-1 border-t border-border pt-3 text-[13.5px]">
-                  {[...hols].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8).map((h) => (
-                    <li key={h.id} className="flex items-center justify-between gap-2">
-                      <span data-nums="">{fmtD(h.date)}, {h.name}</span>
-                      <form action={removeHoliday.bind(null, slug, h.id)}>
-                        <SubmitButton className="text-[12.5px] text-danger underline-offset-2 hover:underline">Remove</SubmitButton>
-                      </form>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              </Fold>
-            </Card>
-          </>
-        )}
       </div>
     </div>
   );

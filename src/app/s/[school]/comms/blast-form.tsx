@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Field, inputCls, btnCls } from "@/ui/kit";
-import { ConfirmButton } from "@/ui/confirm";
+import { Field, inputCls } from "@/ui/kit";
+import { SheetFoot } from "@/ui/sheet";
 import { linkUrl, render, titleOf } from "@/messaging/render";
 import type { ParentReach } from "@/messaging/messages";
 import { isGsm } from "@/messaging/sms-parts";
@@ -49,9 +49,9 @@ export function BlastForm({ action, schoolName, reach, emails, initial = "" }: {
   ].filter(Boolean).join(" ");
 
   return (
-    <form action={action} className="mt-3 space-y-2.5">
+    <form action={action} className="flex flex-1 flex-col"><div className="flex-1 space-y-3 pb-5">
       <Field label="Message">
-        <textarea name="body" rows={4} maxLength={1000} required className={inputCls}
+        <textarea name="body" rows={6} maxLength={1000} required className={inputCls}
           value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
       <div className="flex justify-between text-[13px] text-muted-foreground" data-nums="">
@@ -94,10 +94,9 @@ export function BlastForm({ action, schoolName, reach, emails, initial = "" }: {
         </label>
       </div>
       {topUp && <input type="hidden" name="topupGhs" value={bundle} />}
-      <ConfirmButton className={btnCls + " h-11 w-full text-[15px]"} title={title} body={detail}
-        confirmLabel={topUp ? `Send and top up GHS ${bundle}` : "Send"} disabled={!body.trim() || (!viaSms && !viaEmail)}>
-        {topUp ? `Send and top up GHS ${bundle}` : viaSms && reach.smsOn ? `Send · ${ghs(cost)}` : "Send"}
-      </ConfirmButton>
+      </div>
+      <SheetFoot confirm={{ title, body: detail, label: topUp ? `Send and top up GHS ${bundle}` : "Send" }} pending="Sending…" disabled={!body.trim() || (!viaSms && !viaEmail)}
+        save={topUp ? `Send and top up GHS ${bundle}` : viaSms && reach.smsOn ? `Send · ${ghs(cost)}` : "Send"} />
     </form>
   );
 }

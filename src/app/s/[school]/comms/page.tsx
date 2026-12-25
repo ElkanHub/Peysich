@@ -1,6 +1,4 @@
-import { cn } from "@/lib/utils";
 import { fmtDate, fmtTime } from "@/lib/day";
-import { SoftLink } from "@/ui/soft-link";
 import { schoolNow } from "@/core/clock";
 import { eq, desc, sql, and, inArray, lte } from "drizzle-orm";
 import { Megaphone, CalendarDays, MessageSquareText, Mail, CheckCircle2 } from "lucide-react";
@@ -9,7 +7,8 @@ import { announcements, announcementAcks, events, classes, outbox, guardians, me
 import { requireModule } from "@/core/school-context";
 import { getParentChildren, getStudentSelf } from "@/core/portal";
 import { postAnnouncement, createEvent, sendBlast, acknowledgeOne, remindRest } from "./actions";
-import { Card, Field, PageHeader, Empty, inputCls, btnCls } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Field, PageHeader, Empty, inputCls, btnCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import { BlastForm } from "./blast-form";
 import { parentReach, readers } from "@/messaging/messages";
@@ -17,13 +16,18 @@ import { ConfirmButton } from "@/ui/confirm";
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
+const tile = "flex flex-col items-start gap-1.5 rounded-lg px-3 py-3 text-left shadow-[var(--shadow-sm)] sm:px-4";
+function Tile({ icon, label, hint, on }: { icon: React.ReactNode; label: string; hint: string; on?: boolean }) {
+  return <>{icon}<span className="text-[14.5px] font-semibold leading-tight">{label}</span><span className={`text-[13px] leading-snug max-sm:hidden ${on ? "opacity-85" : "text-muted-foreground"}`}>{hint}</span></>;
+}
+
 /** One place for everything the school says: announcements (wine accent),
  *  events (calendar block) and blasts (SMS/email, admin only) — each shaped
  *  differently so a glance tells you what you're looking at. */
 export default async function Comms({ params, searchParams }: {
-  params: Promise<{ school: string }>; searchParams: Promise<{ text?: string; write?: string }>;
+  params: Promise<{ school: string }>; searchParams: Promise<{ text?: string }>;
 }) {
-  const { text, write: asked } = await searchParams; // a message written for them elsewhere (the term plan)
+  const { text } = await searchParams; // a message written for them elsewhere (the term plan)
   const { school: slug } = await params;
   const { school, user } = await requireModule(slug, "comms");
   const [anns, evts, cls, blasts, myAcks] = await Promise.all([
@@ -82,7 +86,6 @@ export default async function Comms({ params, searchParams }: {
     </div>
   );
 
-  const write = asked === "notice" || asked === "event" || asked === "sms" ? asked : text ? "sms" : null; // a message written elsewhere opens ready to send
 
   // one feed, newest first, typed
   type FeedItem =
@@ -101,43 +104,29 @@ export default async function Comms({ params, searchParams }: {
     <div className="max-w-3xl">
       <PageHeader title="Announcements" sub={canPost ? "Tell parents and staff something, and see what was said." : "What your school has said."} />
       {canPost && (
-        <nav aria-label="Write" className={`mb-5 grid gap-2 ${isAdmin ? "grid-cols-3" : "grid-cols-1 sm:max-w-xs"}`}>
-          {([["sms", "Message parents", "By SMS, Telegram and the app", MessageSquareText], ["notice", "Post a notice", "In the app, free", Megaphone], ["event", "Add an event", "On the calendar", CalendarDays]] as const)
-            .filter(([k]) => isAdmin || k === "notice").map(([k, label, hint, Icon]) => (
-              <SoftLink key={k} href={write === k ? "/comms" : `/comms?write=${k}`} aria-current={write === k ? "true" : undefined}
-                className={cn("flex flex-col gap-1.5 rounded-lg px-3 py-3 shadow-[var(--shadow-sm)] sm:px-4", write === k ? "bg-primary text-primary-foreground" : "bg-card hover:bg-muted/60")}>
-                <Icon size={19} className={write === k ? "" : "text-primary"} />
-                <span className="text-[14.5px] font-semibold leading-tight">{label}</span>
-                <span className={cn("text-[13px] leading-snug max-sm:hidden", write === k ? "opacity-85" : "text-muted-foreground")}>{hint}</span>
-              </SoftLink>
-            ))}
-        </nav>
-      )}
-      {write === "notice" && canPost && (
-        <Card className="mb-6"><h2 className="text-[17px] font-semibold">Post a notice</h2>
-              <form action={postAnnouncement.bind(null, slug)} className="mt-3 space-y-2.5">
-                <Field label="Title"><input name="title" required className={inputCls} /></Field>
-                <Field label="What do you want to say?"><textarea name="body" rows={3} required className={inputCls} /></Field>
-                <Field label="Who sees it">{audienceChips}</Field>
-                <SubmitButton className={btnCls + " w-full"} pendingText="Sending…">Post the notice</SubmitButton>
-                <p className="text-[14px] text-muted-foreground">It shows in the app the next time they open it, and stays until they tap Seen. No SMS is sent.</p>
-              </form>
-        </Card>
-      )}
-      {write === "event" && isAdmin && (
-        <Card className="mb-6"><h2 className="text-[17px] font-semibold">Add an event</h2>
-                <form action={createEvent.bind(null, slug)} className="mt-3 space-y-2.5">
-                  <Field label="Event title"><input name="title" required className={inputCls} /></Field>
-                  <Field label="Starts"><input name="startsAt" type="datetime-local" required className={inputCls} /></Field>
-                  <Field label="Who it is for">{audienceChips}</Field>
-                  <SubmitButton className={btnCls + " w-full"} pendingText="Adding…">Add event</SubmitButton>
-                </form>
-        </Card>
-      )}
-      {write === "sms" && isAdmin && (
-        <Card className="mb-6"><h2 id="message" className="scroll-mt-24 text-[17px] font-semibold">Message all parents</h2>
-                <BlastForm key={text} initial={text?.slice(0, 1000)} action={sendBlast.bind(null, slug)} schoolName={school.name} reach={pingReach!} emails={emails} />
-        </Card>
+        <div className={`mb-5 grid gap-2 ${isAdmin ? "grid-cols-3" : "grid-cols-1 sm:max-w-xs"}`}>
+          {isAdmin && (
+            <Sheet id="sms" look="none" className={tile + " bg-primary text-primary-foreground"} title="Message all parents" label={<Tile on icon={<MessageSquareText size={19} />} label="Message parents" hint="By SMS, Telegram and the app" />}>
+              <BlastForm key={text} initial={text?.slice(0, 1000)} action={sendBlast.bind(null, slug)} schoolName={school.name} reach={pingReach!} emails={emails} />
+            </Sheet>
+          )}
+          <Sheet id="notice" look="none" className={tile + " bg-card hover:bg-muted/60"} title="Post a notice" sub="In the app only, free. It stays until they tap Seen." label={<Tile icon={<Megaphone size={19} className="text-primary" />} label="Post a notice" hint="In the app, free" />}>
+            <SheetForm action={postAnnouncement.bind(null, slug)} save="Post the notice" pending="Posting…">
+              <Field label="Title"><input name="title" required className={inputCls} /></Field>
+              <Field label="What do you want to say?"><textarea name="body" rows={5} required className={inputCls} /></Field>
+              <div><p className="mb-1.5 text-[14px] font-medium text-foreground/80">Who sees it</p>{audienceChips}</div>
+            </SheetForm>
+          </Sheet>
+          {isAdmin && (
+            <Sheet id="event" look="none" className={tile + " bg-card hover:bg-muted/60"} title="Add an event" sub="It goes on the calendar everyone sees." label={<Tile icon={<CalendarDays size={19} className="text-primary" />} label="Add an event" hint="On the calendar" />}>
+              <SheetForm action={createEvent.bind(null, slug)} save="Add event" pending="Adding…">
+                <Field label="What is happening?"><input name="title" required className={inputCls} /></Field>
+                <Field label="When"><input name="startsAt" type="datetime-local" required className={inputCls} /></Field>
+                <div><p className="mb-1.5 text-[14px] font-medium text-foreground/80">Who it is for</p>{audienceChips}</div>
+              </SheetForm>
+            </Sheet>
+          )}
+        </div>
       )}
         <div className="space-y-3">
           {feed.map((item, i) => {

@@ -4,7 +4,8 @@ import { leaveRequests, staff } from "@/db/schema";
 import { requireModule } from "@/core/school-context";
 import { addLeave, setLeaveStatus } from "./actions";
 import { fmtDate } from "@/lib/day";
-import { Badge, Card, Empty, Field, PageHeader, Row, RowList, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Badge, Empty, Field, PageHeader, Row, RowList, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 
 export default async function HR({ params }: { params: Promise<{ school: string }> }) {
@@ -23,7 +24,20 @@ export default async function HR({ params }: { params: Promise<{ school: string 
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Leave" sub="Who is away, and when they are back." />
+      <PageHeader title="Leave" sub="Who is away, and when they are back." action={
+        <Sheet id="new" label="Record leave" title="Record leave">
+          <SheetForm action={addLeave.bind(null, slug)} save="Record leave">
+            <Field label="Who is going?">
+              <select name="staffId" required defaultValue="" className={inputCls}><option value="" disabled>Choose a person</option>{sf.filter((s) => s.status === "active").sort((a, b) => a.name.localeCompare(b.name)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="First day away"><input name="fromDate" type="date" required className={inputCls} /></Field>
+              <Field label="Last day away"><input name="toDate" type="date" required className={inputCls} /></Field>
+            </div>
+            <Field label="Reason" optional><input name="reason" className={inputCls} /></Field>
+          </SheetForm>
+        </Sheet>
+      } />
       {rows.length > 0 ? (
         <RowList>
           {rows.map((r) => (
@@ -35,18 +49,6 @@ export default async function HR({ params }: { params: Promise<{ school: string 
           ))}
         </RowList>
       ) : <Empty art="empty-staff" title="Nobody is on leave" hint="When a teacher will be away, record it here so everyone knows who is missing." />}
-      <Card className="mt-5">
-        <h2 className="text-[16px] font-semibold">Record leave</h2>
-        <form action={addLeave.bind(null, slug)} className="mt-3 grid grid-cols-2 gap-3">
-          <div className="col-span-2"><Field label="Who is going?">
-            <select name="staffId" required defaultValue="" className={inputCls}><option value="" disabled>Choose a person</option>{sf.filter((s) => s.status === "active").sort((a, b) => a.name.localeCompare(b.name)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          </Field></div>
-          <Field label="First day away"><input name="fromDate" type="date" required className={inputCls} /></Field>
-          <Field label="Last day away"><input name="toDate" type="date" required className={inputCls} /></Field>
-          <div className="col-span-2"><Field label="Reason" optional><input name="reason" className={inputCls} /></Field></div>
-          <SubmitButton className={btnCls + " col-span-2 sm:justify-self-start"} pendingText="Saving…">Record leave</SubmitButton>
-        </form>
-      </Card>
     </div>
   );
 }

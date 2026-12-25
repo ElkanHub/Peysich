@@ -24,10 +24,10 @@ export const setupOf = cache(async (school: { id: string; installation: string; 
   const sign = (school.settings as { docSign?: { headSigKey?: string; adminSigKey?: string } } | null)?.docSign ?? {};
   const all = school.installation === "done"; // installed and trained by SchoolSpec: we did these
   const steps: SetupStep[] = [
-    { key: "terms", label: "Set your term dates", why: "Registers, scores and bills all follow the term. Give the first and last day of the year and we make the three terms.", go: "Set the dates", href: "/settings?s=calendar", done: r.terms, must: true },
-    { key: "classes", label: "Choose your classes", why: "Tick what you have, from Creche to JHS 3. The subjects are added for you.", go: "Choose classes", href: "/settings?s=classes", done: r.classes, must: true },
-    { key: "teachers", label: "Add your teachers", why: "A name and a phone number is enough. Each teacher then marks their own class from their phone.", go: "Add a teacher", href: "/staff/new", done: r.teachers },
-    { key: "children", label: "Add the children", why: "Bring the whole school in from an Excel sheet, or add one child at a time.", go: "Import from Excel", href: "/students/import", or: { label: "Add one child", href: "/students/new" }, done: r.children, must: true },
+    { key: "terms", label: "Set your term dates", why: "Registers, scores and bills all follow the term. Give the first and last day of the year and we make the three terms.", go: "Set the dates", href: "/settings?s=calendar&open=year", done: r.terms, must: true },
+    { key: "classes", label: "Choose your classes", why: "Tick what you have, from Creche to JHS 3. The subjects are added for you.", go: "Choose classes", href: "/settings?s=classes&open=levels", done: r.classes, must: true },
+    { key: "teachers", label: "Add your teachers", why: "A name and a phone number is enough. Each teacher then marks their own class from their phone.", go: "Add a teacher", href: "/staff?open=new", done: r.teachers },
+    { key: "children", label: "Add the children", why: "Bring the whole school in from an Excel sheet, or add one child at a time.", go: "Import from Excel", href: "/students/import", or: { label: "Add one child", href: "/students?open=new" }, done: r.children, must: true },
     ...(hasFees ? [{ key: "fees", label: "Enter this term's fees", why: "One amount for each class. Then every child's bill is one tap.", go: "Enter the fees", href: "/fees/setup", done: r.fees }] : []),
     { key: "look", label: "Add your crest and colour", why: "They go on every report card, bill and receipt.", go: "Add them", href: "/settings?s=identity", done: !!(school.branding.primaryColor || school.branding.logoUrl) },
     { key: "signature", label: "Add the head teacher's signature", why: "Report cards and letters go out signed.", go: "Add it", href: "/settings?s=signatures", done: !!(sign.headSigKey || sign.adminSigKey) },

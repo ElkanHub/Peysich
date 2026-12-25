@@ -30,7 +30,6 @@ export function Summary({ v, has, all }: { v: View; has: { fees: boolean; attend
   const cls = new Map(f.classes.map((c) => [c.id, c.name]));
   if (all) return (
     <>
-      <SoftLink scroll href={v.go({ l: null })} className="mb-3 inline-flex min-h-10 items-center text-[14.5px] font-medium text-primary">← Summary</SoftLink>
       <h2 className="mb-1 text-[17px] font-semibold">Children to look at first</h2>
       <p className="mb-3 text-[14.5px] text-muted-foreground">{kids.length} with two or more things going wrong together.</p>
       <RowList>{kids.slice(0, v.page * 30).map(({ k, why }) => <Row key={k.id} href={`/students/${k.id}`} title={k.name} sub={<span className="whitespace-normal">{v.one ? "" : `${cls.get(k.classId)} · `}{why.join(", ")}</span>} />)}</RowList>

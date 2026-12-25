@@ -1,4 +1,5 @@
-import { ChevronDown } from "lucide-react";
+import { Facts } from "@/ui/person";
+import { ConfirmButton } from "@/ui/confirm";
 import { cn } from "@/lib/utils";
 import { SoftLink } from "@/ui/soft-link";
 import { Amounts } from "./amounts";
@@ -13,7 +14,8 @@ import {
   addFeeType, updateFeeType, deleteFeeType, saveFeeAmounts, copyItemsFromTerm,
   addScholarship, deleteScholarship, saveFeesSettings,
 } from "../actions";
-import { Card, Field, PageHeader, Tabs, Empty, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Sheet, SheetForm, SheetRemove } from "@/ui/sheet";
+import { Card, Field, PageHeader, Row, RowList, Tabs, Empty, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 
 const KINDS = [["tuition", "Tuition"], ["feeding", "Feeding"], ["transport", "Transport"],
@@ -50,9 +52,49 @@ export default async function FeesSetup({ params, searchParams }: { params: Prom
   const prevTerms = allTerms.filter((x) => x.id !== term.id && x.startsAt < term.startsAt)
     .sort((a, b) => b.startsAt.localeCompare(a.startsAt)).slice(0, 3);
 
+  const feeFields = (tp?: typeof types[number]) => <>
+    <Field label="What is it called?"><input name="name" defaultValue={tp?.name} required placeholder="Feeding" className={inputCls} /></Field>
+    <Field label="Kind"><select name="kind" defaultValue={tp?.kind} className={inputCls}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+    {tp && <Field label="When it is paid"><select name="recurring" defaultValue={tp.recurring ? "termly" : "once"} className={inputCls}><option value="termly">Every term</option><option value="once">Once only</option></select></Field>}
+    <label className="flex min-h-11 items-center gap-2.5 text-[15.5px]"><input type="checkbox" name="optional" defaultChecked={tp?.optional} /> Only children who ride the bus pay it</label>
+  </>;
+  const action = view === "types" || (view === "amounts" && types.length > 0) ? (
+    <Sheet id="new" label="Add a fee" title="Add a fee"><SheetForm action={addFeeType.bind(null, slug)} save="Add fee" pending="Adding…">{feeFields()}</SheetForm></Sheet>
+  ) : view === "discounts" ? (
+    <Sheet id="new" label="Add a discount" title="Add a discount or scholarship">
+      <SheetForm action={addScholarship.bind(null, slug)} save="Add discount" pending="Adding…">
+        <Field label="Name"><input name="name" required placeholder="Sibling discount" className={inputCls} /></Field>
+        <Field label="Taken off">
+          <select name="feeTypeId" className={inputCls}><option value="">The whole bill</option>{types.map((tp) => <option key={tp.id} value={tp.id}>{tp.name} only</option>)}</select>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="How much"><input name="value" type="number" step="0.01" min="0.01" inputMode="decimal" required className={inputCls} /></Field>
+          <Field label="In"><select name="kind" className={inputCls}><option value="percent">Percent</option><option value="fixed">Ghana cedis</option></select></Field>
+        </div>
+      </SheetForm>
+    </Sheet>
+  ) : view === "pay" ? (
+    <Sheet id="pay" label="Change" title="How parents pay you">
+      <SheetForm action={saveFeesSettings.bind(null, slug)} save="Save">
+        <Field label="Ways to pay, one on each line">
+          <textarea name="channelsText" rows={4} defaultValue={cfg.channelsText} placeholder={"MTN MoMo 024 XXX XXXX, name: YOUR SCHOOL\nCash at the school office"} className={inputCls} />
+        </Field>
+        <Field label="Phone to call and confirm before sending money"><input name="confirmPhone" type="tel" defaultValue={cfg.confirmPhone} placeholder="030 XXX XXXX" className={inputCls} /></Field>
+        <Field label="Weeks into the term when bills are due"><input name="dueWeeks" type="number" min={1} max={12} defaultValue={cfg.dueWeeks} className={inputCls + " !w-28"} /></Field>
+        <Field label="When a child who owes is leaving">
+          <select name="clearanceGate" defaultValue={cfg.clearanceGate} className={inputCls}>
+            <option value="warn">Show what is owed, and let me go on</option>
+            <option value="block">Stop until it is paid or waived</option>
+            <option value="off">Do not check</option>
+          </select>
+        </Field>
+      </SheetForm>
+    </Sheet>
+  ) : undefined;
+
   return (
     <div className="max-w-4xl">
-      <PageHeader title="Fee amounts" sub={`What the school charges in ${term.name}, ${term.year?.name}.`} back={{ href: "/fees", label: "Fees" }} />
+      <PageHeader title="Fee amounts" sub={`What the school charges in ${term.name}, ${term.year?.name}.`} action={action} />
       <Tabs active={view} tabs={[
         { key: "amounts", label: "Amounts", href: "/fees/setup" }, { key: "types", label: "Fee types", href: "/fees/setup?v=types" },
         { key: "discounts", label: "Discounts", href: "/fees/setup?v=discounts" }, { key: "pay", label: "Paying", href: "/fees/setup?v=pay" },
@@ -93,106 +135,38 @@ export default async function FeesSetup({ params, searchParams }: { params: Prom
         </Card>
       ))}
 
-      <div className="max-w-2xl">
-        {/* ── fee types ── */}
-        {view === "types" && <Card>
-          <h2 className="text-[17px] font-semibold">Fees the school charges</h2>
-          <div className="mt-1 divide-y divide-border">
-            {types.map((tp) => (
-              <details key={tp.id} className="group">
-                <summary className="flex min-h-14 cursor-pointer select-none items-center justify-between gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                  <span><span className="block text-[15.5px] font-medium">{tp.name}</span>
-                    <span className="block text-[13.5px] text-muted-foreground">{tp.recurring ? "Every term" : "Once, when a child joins"}{tp.optional ? " · bus riders only" : ""}</span></span>
-                  <ChevronDown size={16} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
-                </summary>
-                <form action={updateFeeType.bind(null, slug, tp.id)} className="grid grid-cols-2 gap-3 pb-4">
-                  <Field label="Name"><input name="name" defaultValue={tp.name} required className={inputCls} /></Field>
-                  <Field label="Kind"><select name="kind" defaultValue={tp.kind} className={inputCls}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
-                  <Field label="When it is paid"><select name="recurring" defaultValue={tp.recurring ? "termly" : "once"} className={inputCls}><option value="termly">Every term</option><option value="once">Once only</option></select></Field>
-                  <label className="flex min-h-11 items-center gap-2 self-end text-[14.5px]"><input type="checkbox" name="optional" defaultChecked={tp.optional} /> Bus riders only</label>
-                  <div className="col-span-2 flex items-center justify-between">
-                    <SubmitButton className={btnGhostCls} pendingText="Saving…">Save</SubmitButton>
-                    <SubmitButton formAction={deleteFeeType.bind(null, slug, tp.id)} className="min-h-10 px-2 text-[14px] font-medium text-danger" pendingText="Removing…">Remove {tp.name}</SubmitButton>
-                  </div>
-                </form>
-              </details>
-            ))}
-            {types.length === 0 && <p className="py-3 text-[15px] text-muted-foreground">None yet. Add the first one below.</p>}
-          </div>
-          <form action={addFeeType.bind(null, slug)} className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3">
-            <Field label="Add a fee"><input name="name" required placeholder="Feeding" className={inputCls} /></Field>
-            <Field label="Kind">
-              <select name="kind" className={inputCls}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-            </Field>
-            <SubmitButton className={btnGhostCls}>Add</SubmitButton>
-          </form>
-        </Card>}
+      {view === "types" && (types.length === 0 ? <Empty title="No fees yet" hint="Add what parents pay for: tuition, feeding, PTA dues." /> : (
+        <RowList className="max-w-2xl">
+          {types.map((tp) => (
+            <Sheet key={tp.id} id={`fee-${tp.id}`} look="row" rowTitle={tp.name} rowSub={`${tp.recurring ? "Every term" : "Once, when a child joins"}${tp.optional ? ", bus riders only" : ""}`} title={tp.name}>
+              <SheetForm action={updateFeeType.bind(null, slug, tp.id)} save="Save">
+                {feeFields(tp)}
+                <SheetRemove action={deleteFeeType.bind(null, slug, tp.id)} label="Remove this fee" title={`Remove ${tp.name}?`} body="Its amounts go too. Bills already made keep it." />
+              </SheetForm>
+            </Sheet>
+          ))}
+        </RowList>
+      ))}
 
-        {/* ── scholarships ── */}
-        {view === "discounts" && <Card>
-          <h2 className="text-[17px] font-semibold">Discounts and scholarships</h2>
-          <p className="mt-1 text-[14.5px] text-muted-foreground">Make the discount here, then give it to a child on the child&apos;s page, under Fees.</p>
-          <ul className="mt-2 divide-y divide-border text-sm">
-            {schols.map((sc) => (
-              <li key={sc.id} className="flex items-center justify-between gap-2 py-1.5">
-                <span data-nums="">
-                  <b>{sc.name}</b>
-                  <span className="ml-2 text-muted-foreground">
-                    {sc.kind === "percent" ? `${sc.value}% off` : `GHS ${(sc.value / 100).toFixed(2)} off`}
-                    {sc.feeTypeId ? ` ${types.find((tp) => tp.id === sc.feeTypeId)?.name ?? ""}` : " the whole bill"}
-                  </span>
-                </span>
-                <form action={deleteScholarship.bind(null, slug, sc.id)}>
-                  <SubmitButton className="min-h-10 px-2 text-[14px] font-medium text-danger" pendingText="Removing…">Remove</SubmitButton>
-                </form>
-              </li>
-            ))}
-            {!schols.length && <li className="py-1.5 text-sm text-muted-foreground">None yet.</li>}
-          </ul>
-          <form action={addScholarship.bind(null, slug)} className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3">
-            <Field label="Name"><input name="name" required placeholder="Sibling discount" className={inputCls} /></Field>
-            <Field label="Taken off">
-              <select name="feeTypeId" className={inputCls}>
-                <option value="">Whole bill</option>
-                {types.map((tp) => <option key={tp.id} value={tp.id}>{tp.name} only</option>)}
-              </select>
-            </Field>
-            <Field label="Percent or cedis">
-              <select name="kind" className={inputCls}>
-                <option value="percent">Percent off</option><option value="fixed">Fixed GHS off</option>
-              </select>
-            </Field>
-            <Field label="How much"><input name="value" type="number" step="0.01" min="0.01" required className={inputCls} /></Field>
-            <SubmitButton className={btnGhostCls + " col-span-2"}>Add discount</SubmitButton>
-          </form>
-        </Card>}
-      </div>
+      {view === "discounts" && (schols.length === 0 ? <Empty title="No discounts yet" hint="Make a discount here, then give it to a child on the child's page, under Fees." /> : <>
+        <RowList className="max-w-2xl">
+          {schols.map((sc) => (
+            <Row key={sc.id} title={sc.name} sub={`${sc.kind === "percent" ? `${sc.value}% off` : `GHS ${(sc.value / 100).toFixed(2)} off`} ${sc.feeTypeId ? types.find((tp) => tp.id === sc.feeTypeId)?.name ?? "" : "the whole bill"}`}
+              trailing={<form action={deleteScholarship.bind(null, slug, sc.id)}><ConfirmButton danger className={btnGhostCls + " text-danger"} title={`Remove ${sc.name}?`} body="Children who have it pay the full amount on bills made from now on." confirmLabel="Remove it">Remove</ConfirmButton></form>} />
+          ))}
+        </RowList>
+        <p className="mt-3 px-1 text-[14.5px] text-muted-foreground">Give a discount to a child on the child&apos;s page, under Fees.</p>
+      </>)}
 
       {view === "pay" && (
         <Card className="max-w-2xl">
-          <h2 className="text-[17px] font-semibold">How parents pay you</h2>
-          <p className="mt-1 text-[14.5px] text-muted-foreground">Parents see this on every bill and on their Fees page. They pay the school directly.</p>
-          <form action={saveFeesSettings.bind(null, slug)} className="mt-4 space-y-4">
-            <Field label="Ways to pay, one on each line">
-              <textarea name="channelsText" rows={3} defaultValue={cfg.channelsText}
-                placeholder={"MTN MoMo 024 XXX XXXX, name: YOUR SCHOOL\nCash at the school office"} className={inputCls} />
-            </Field>
-            <Field label="Phone to call and confirm before sending money">
-              <input name="confirmPhone" type="tel" defaultValue={cfg.confirmPhone} placeholder="030 XXX XXXX" className={inputCls} />
-            </Field>
-            <Field label="Bills are due this many weeks after the term starts">
-              <input name="dueWeeks" type="number" min={1} max={12} defaultValue={cfg.dueWeeks} className={inputCls + " max-w-28"} />
-            </Field>
-            <Field label="When a child who owes is leaving">
-              <select name="clearanceGate" defaultValue={cfg.clearanceGate} className={inputCls}>
-                <option value="warn">Show what is owed, and let me go on</option>
-                <option value="block">Stop until it is paid or waived</option>
-                <option value="off">Do not check</option>
-              </select>
-            </Field>
-            <SubmitButton className={btnCls + " w-full sm:w-auto"} pendingText="Saving…">Save</SubmitButton>
-            <p className="text-[13.5px] text-muted-foreground">A warning about fraud always shows beside these details, and receipts number themselves.</p>
-          </form>
+          <h2 className="text-[16px] font-semibold">How parents pay you</h2>
+          <p className="mt-1 text-[14.5px] text-muted-foreground">They see this on every bill, beside a warning about fraud, and pay the school directly.</p>
+          <Facts missing="Tap Change to add them." rows={[
+            ["Ways to pay", cfg.channelsText ? <span className="whitespace-pre-line">{cfg.channelsText}</span> : null], ["Call to confirm", cfg.confirmPhone],
+            ["Bills are due", `${cfg.dueWeeks} week${cfg.dueWeeks === 1 ? "" : "s"} into the term`],
+            ["A child who owes is leaving", cfg.clearanceGate === "block" ? "Stop until it is paid" : cfg.clearanceGate === "off" ? "Do not check" : "Show it, and go on"],
+          ]} />
         </Card>
       )}
     </div>

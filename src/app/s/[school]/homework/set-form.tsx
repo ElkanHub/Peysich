@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Field, inputCls, btnCls } from "@/ui/kit";
-import { SubmitButton } from "@/ui/feedback";
+import { Field, inputCls } from "@/ui/kit";
+import { SheetFoot } from "@/ui/sheet";
 
 /** Set homework: two decisions (what, and — if not the usual — which class).
  *  Subjects follow the chosen class; the server checks the pair again. */
@@ -17,7 +17,7 @@ export function SetHomeworkForm({ action, classes, subjects, pairs, defaultClass
   const [classId, setClassId] = useState(defaultClassId);
   const subs = subjects.filter((s) => pairs.some((p) => p.classId === classId && p.subjectId === s.id));
   return (
-    <form action={action} className="mt-3 grid grid-cols-2 gap-3">
+    <form action={action} className="flex flex-1 flex-col"><div className="grid flex-1 grid-cols-2 content-start gap-x-3 gap-y-4 pb-5">
       <div className="col-span-2">
         <Field label="What to do"><input name="title" required className={inputCls} placeholder="e.g. Exercise 4, questions 1–10" /></Field>
       </div>
@@ -34,11 +34,10 @@ export function SetHomeworkForm({ action, classes, subjects, pairs, defaultClass
       </Field>
       <Field label="Due"><input name="dueDate" type="date" required defaultValue={defaultDue} className={inputCls} /></Field>
       <div className="col-span-2">
-        <Field label="Instructions (optional)"><textarea name="instructions" rows={2} className={inputCls} /></Field>
+        <Field label="Instructions" optional><textarea name="instructions" rows={2} className={inputCls} /></Field>
       </div>
-      <SubmitButton className={btnCls + " col-span-2"} pendingText="Giving…" disabled={subs.length === 0 || undefined}>
-        Give homework
-      </SubmitButton>
+      </div>
+      <SheetFoot save="Give homework" pending="Giving…" disabled={subs.length === 0} />
     </form>
   );
 }

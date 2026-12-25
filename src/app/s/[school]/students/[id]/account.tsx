@@ -31,7 +31,7 @@ export async function Account({ schoolId, studentId }: { schoolId: string; stude
             <span className="block text-[14px] text-muted-foreground">{balance > 0 ? "Owes now, all terms together" : balance < 0 ? "In credit" : "Account"}</span>
             <span className={`text-[28px] font-bold leading-tight tracking-tight ${balance > 0 ? "text-danger" : "text-success"}`} data-nums="">{balance === 0 ? "Paid up" : ghs(balance)}</span>
           </p>
-          {pay && <Link href={`/fees/invoice/${pay.id}`} className="inline-flex h-11 items-center rounded-full bg-primary px-5 text-[15px] font-semibold text-primary-foreground">Record payment</Link>}
+          {pay && <Link href={`/fees/invoice/${pay.id}?open=pay`} className="inline-flex h-11 items-center rounded-full bg-primary px-5 text-[15px] font-semibold text-primary-foreground">Record payment</Link>}
         </div>
       </Card>
       <BillList bills={bills} href={(b) => `/fees/invoice/${b.id}`} />

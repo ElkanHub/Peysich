@@ -2,6 +2,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { withFlash } from "@/lib/flash";
 import { db } from "@/db";
 import {
   applicants, applicantNotes, applicantGuardians, students, guardians,
@@ -30,7 +31,7 @@ async function ownApplicant(slug: string, id: string) {
 export async function addApplicant(slug: string, f: FormData) {
   const { school } = await requireModule(slug, "admissions", ["admin"]);
   const name = str(f, "name"), phone = str(f, "guardianPhone");
-  if (!name || !phone) redirect(`/admissions/new?err=req`);
+  if (!name || !phone) redirect(withFlash("/admissions", "The child's name and a parent's phone are needed.", { error: true }));
   const [year] = await db.select().from(academicYears)
     .where(and(eq(academicYears.schoolId, school.id), eq(academicYears.isCurrent, true)));
   const id = uid();
@@ -128,7 +129,7 @@ export async function makeOffer(slug: string, id: string, f: FormData) {
   const { school, a } = await ownApplicant(slug, id);
   const deadline = str(f, "deadline");
   const message = str(f, "message")
-    ?? `${school.name}: Good news — ${a.name} has been offered a place. Please visit the school office to confirm${deadline ? ` by ${deadline}` : ""}.`;
+    ?? `${school.name}: Good news! ${a.name} has been offered a place. Please visit the school office to confirm${deadline ? ` by ${deadline}` : ""}.`;
   await db.update(applicants).set({
     status: "offer", stageAt: new Date(), offerAt: new Date(),
     offerDeadline: deadline, offerMessage: message,
@@ -143,7 +144,7 @@ export async function makeOffer(slug: string, id: string, f: FormData) {
 export async function resendOffer(slug: string, id: string, f: FormData) {
   const { school, a } = await ownApplicant(slug, id);
   const message = str(f, "message") ?? a.offerMessage
-    ?? `${school.name}: reminder — ${a.name}'s place is reserved. Please confirm at the school office${a.offerDeadline ? ` by ${a.offerDeadline}` : ""}.`;
+    ?? `${school.name}: Reminder, ${a.name}'s place is reserved. Please confirm at the school office${a.offerDeadline ? ` by ${a.offerDeadline}` : ""}.`;
   await db.update(applicants).set({ offerMessage: message })
     .where(and(eq(applicants.id, id), eq(applicants.schoolId, school.id)));
   await sendOfferEverywhere(school, id, message);
@@ -155,7 +156,8 @@ export async function resendOffer(slug: string, id: string, f: FormData) {
 export async function addApplicantGuardian(slug: string, id: string, f: FormData) {
   const { school } = await ownApplicant(slug, id);
   const name = str(f, "name"), phone = str(f, "phone");
-  if (name && phone) {
+  if (!name || !phone) redirect(withFlash(`/admissions/${id}`, "A name and a phone number are needed.", { error: true }));
+  {
     await db.insert(applicantGuardians).values({
       id: uid(), schoolId: school.id, applicantId: id, name, phone,
       email: str(f, "email"), relation: str(f, "relation") ?? "parent", sortOrder: 1,
@@ -182,7 +184,7 @@ export async function removeApplicantGuardian(slug: string, id: string, guardian
 //    number and the review step stays human. ───────────────────────────
 export async function admitApplicant(slug: string, id: string) {
   const { school, a } = await ownApplicant(slug, id);
-  if (a.admittedStudentId) redirect(`/students/new?draft=${a.admittedStudentId}`);
+  if (a.admittedStudentId) redirect(`/students?open=draft-${a.admittedStudentId}`);
   const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(students)
     .where(eq(students.schoolId, school.id));
   const [firstName, ...rest] = a.name.split(/\s+/);
@@ -200,7 +202,7 @@ export async function admitApplicant(slug: string, id: string) {
     .where(eq(applicantGuardians.applicantId, id));
   const carry = apgs.length ? apgs : (a.guardianPhone
     ? [{ name: a.guardianName ?? "Guardian", phone: a.guardianPhone, email: null, relation: "parent" }] : []);
-  for (const g of carry) {
+  for (const [i, g] of carry.entries()) {
     const [existing] = await db.select().from(guardians).where(and(
       eq(guardians.schoolId, school.id), eq(guardians.phone, g.phone)));
     const gid = existing?.id ?? uid();
@@ -208,21 +210,22 @@ export async function admitApplicant(slug: string, id: string) {
       id: gid, schoolId: school.id, name: g.name, phone: g.phone,
       email: g.email ?? null, relation: g.relation ?? "parent",
     });
-    await db.insert(studentGuardians).values({ studentId: sid, guardianId: gid })
+    await db.insert(studentGuardians).values({ studentId: sid, guardianId: gid, isPrimary: i === 0 })
       .onConflictDoNothing();
   }
   await db.update(applicants).set({
     status: "admitted", stageAt: new Date(), decidedAt: new Date(), admittedStudentId: sid,
   }).where(and(eq(applicants.id, id), eq(applicants.schoolId, school.id)));
   touch(`/admissions/${id}`);
-  redirect(`/students/new?draft=${sid}&step=2`);
+  redirect(`/students?open=draft-${sid}`);
 }
 
 // ── notes ──────────────────────────────────────────────────────────────
 export async function addNote(slug: string, id: string, f: FormData) {
   const { school, user } = await ownApplicant(slug, id);
   const body = str(f, "body");
-  if (body) await db.insert(applicantNotes).values({
+  if (!body) redirect(withFlash(`/admissions/${id}`, "The note was empty.", { error: true }));
+  await db.insert(applicantNotes).values({
     id: uid(), schoolId: school.id, applicantId: id, body, byName: user.name,
   });
   touch(`/admissions/${id}`);
@@ -240,13 +243,13 @@ export async function saveIntakeSettings(slug: string, f: FormData) {
       if (Number.isFinite(n) && n > 0) seats[k.slice(5)] = Math.round(n);
     }
   }
+  // seats and the season are two panels; each writes only its own half
   const settings = {
     ...(school.settings as Record<string, unknown>),
-    intake: {
+    intake: f.get("part") === "seats" ? { ...prev, seats } : {
       ...prev,
       open: f.get("open") === "on",
       closesOn: String(f.get("closesOn") ?? "").slice(0, 10),
-      seats,
       testRequired: f.get("testRequired") === "on",
       testMax: Math.max(1, Number(f.get("testMax")) || 100),
       testCutoff: Math.max(0, Number(f.get("testCutoff")) || 0),

@@ -15,6 +15,7 @@
     "check:mnotify": "tsx src/messaging/providers/mnotify.check.mts",
     "check:money": "tsx src/core/money-scope.check.mts",
     "check:analytics": "tsx src/modules/analytics/math.check.mts",
+    "check:where": "tsx src/ui/where.check.mts",
     "check:year": "tsx src/core/year.check.mts",
     "check:plan": "tsx src/core/term-phase.check.mts",
     "check:terms": "tsx src/core/terms.check.mts",

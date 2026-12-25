@@ -68,8 +68,8 @@ export async function NeedsToday({ school, term, plan, next, today, can }: At & 
 /** The few things an office does all day, one tap from Home. */
 export function QuickActions({ can }: { can: (href: string) => boolean }) {
   const all: [string, string, LucideIcon][] = [
-    ["/fees", "Record a payment", Wallet], ["/students/new", "Add a student", UserPlus],
-    ["/comms?write=sms", "Message parents", Megaphone], ["/reports", "Report cards", ClipboardList],
+    ["/fees", "Record a payment", Wallet], ["/students?open=new", "Add a student", UserPlus],
+    ["/comms?open=sms", "Message parents", Megaphone], ["/reports", "Report cards", ClipboardList],
     ["/staff", "Staff", BriefcaseBusiness], ["/calendar", "Calendar", CalendarRange],
   ];
   return (

@@ -2,6 +2,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { withFlash } from "@/lib/flash";
 import { db } from "@/db";
 import {
   classes, sectionConfig, periodSlots, sectionSubjects, classSubjectOverrides,
@@ -34,7 +35,7 @@ export async function addSlot(slug: string, f: FormData) {
   const { school } = await requireModule(slug, "timetable", ["admin"]);
   const section = asSection(f.get("section"));
   const startMin = toMin(String(f.get("start"))), endMin = toMin(String(f.get("end")));
-  if (endMin <= startMin) redirect(`${back}?s=${section}&v=day&err=times`);
+  if (endMin <= startMin) redirect(withFlash(`${back}?s=${section}&v=day`, "The end time must come after the start time.", { error: true }));
   await db.insert(periodSlots).values({
     id: uid(), schoolId: school.id, section,
     name: String(f.get("name") || "Period").trim(),
@@ -49,7 +50,7 @@ export async function saveSlot(slug: string, slotId: string, f: FormData) {
   const { school } = await requireModule(slug, "timetable", ["admin"]);
   const section = asSection(f.get("section"));
   const startMin = toMin(String(f.get("start"))), endMin = toMin(String(f.get("end")));
-  if (endMin <= startMin) redirect(`${back}?s=${section}&v=day&err=times`);
+  if (endMin <= startMin) redirect(withFlash(`${back}?s=${section}&v=day`, "The end time must come after the start time.", { error: true }));
   await db.update(periodSlots).set({
     name: String(f.get("name") || "Period").trim(),
     kind: String(f.get("kind") || "teaching"),
@@ -112,5 +113,5 @@ export async function saveClassDeviation(slug: string, classId: string, f: FormD
   if (rows.length) await db.insert(classSubjectOverrides).values(rows);
   revalidatePath(back); revalidatePath("/timetable"); revalidatePath("/assessment");
   revalidatePath("/staff/allocations");
-  redirect(`${back}?s=${section}&v=subjects&cls=${classId}&flash=saved`);
+  redirect(`${back}?s=${section}&v=subjects&flash=saved`);
 }

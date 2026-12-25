@@ -39,7 +39,7 @@ export default async function SchoolStatement({ params }: { params: Promise<{ id
       )}
       <PageHeader title={`${school.name} · statement`} sub={`${school.slug} · ${school.status.replace("_", " ")} · plan ${school.planKey}`}
         action={<a href={`/api/export/finance?school=${id}`} className={btnGhostCls} download>Export this statement (CSV)</a>} />
-      <p className="-mt-4 text-[13.5px]"><Link href="/platform/financials/schools" className="text-primary hover:underline">← All schools</Link> · <Link href={`/platform/schools/${id}`} className="text-primary hover:underline">School page</Link> · <Link href={`/platform/audit?school=${id}`} className="text-primary hover:underline">Activity</Link></p>
+      <p className="-mt-4 text-[13.5px]"><Link href={`/platform/schools/${id}`} className="text-primary hover:underline">School page</Link> · <Link href={`/platform/audit?school=${id}`} className="text-primary hover:underline">Activity</Link></p>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Paid to SchoolSpec" value={ghs(total)} tone="success" hint={`${events.length} transaction${events.length === 1 ? "" : "s"}`} />
         <Stat label="Subscriptions" value={ghs(events.filter((e) => e.stream === "plan").reduce((a, e) => a + e.pesewas, 0))} hint={`${subs.length} paid period${subs.length === 1 ? "" : "s"}`} />

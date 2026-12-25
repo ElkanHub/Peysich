@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { staff, staffTeaching } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { getStructure, SECTION_LABELS, type Section } from "@/core/academics";
-import { Card, PageHeader, Badge } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Card, Field, PageHeader, inputCls } from "@/ui/kit";
 import { SubmitButton } from "@/ui/feedback";
 import { chooseTeacher, setAllocation, setFormMaster } from "../staff-actions";
 import { AllocationMatrix, type MatrixCell, type MatrixColumn } from "./matrix";
@@ -103,7 +104,7 @@ export default async function Allocations({ params }: { params: Promise<{ school
 
   return (
     <div className="max-w-6xl">
-      <PageHeader title="Who teaches what" back={{ href: "/staff", label: "Staff" }}
+      <PageHeader title="Who teaches what"
         sub="Choose a teacher once. Registers, score sheets and the timetable follow." />
 
       <div className="lg:hidden"><ByClass rows={byClass} teachers={teacherRows.map((x) => ({ id: x.id, name: x.name }))} /></div>
@@ -123,21 +124,17 @@ export default async function Allocations({ params }: { params: Promise<{ school
             const derived = S.formMasterOf(c.id);
             const autoName = mode === "class_teacher" ? teacherName(c.classTeacherId) : null;
             return (
-              <form key={c.id} action={setFormMaster.bind(null, slug, c.id)}
-                className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5">
-                <span className="min-w-0 truncate text-sm font-medium">
-                  {c.name}
-                  {!derived && <Badge tone="warning">needs one</Badge>}
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  <select name="staffId" defaultValue={c.formMasterId ?? ""}
-                    className="max-w-40 rounded-md border border-border bg-card px-2 py-1 text-xs">
-                    <option value="">{autoName ? `Auto — ${autoName}` : "— choose —"}</option>
-                    {teacherRows.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
-                  <SubmitButton className="rounded border border-border px-2 py-1 text-[12.5px] hover:bg-muted" pendingText="…">Set</SubmitButton>
-                </span>
-              </form>
+              <Sheet key={c.id} id={`master-${c.id}`} look="row" className="!min-h-14 rounded-md border border-border !px-3" rowTitle={c.name}
+                rowSub={derived ? teacherName(derived) : <span className="font-medium text-warning">Nobody yet</span>} title={`Who marks the register in ${c.name}?`}>
+                <SheetForm action={setFormMaster.bind(null, slug, c.id)} save="Save">
+                  <Field label="Teacher">
+                    <select name="staffId" defaultValue={c.formMasterId ?? ""} className={inputCls}>
+                      <option value="">{autoName ? `The class teacher, ${autoName}` : "Choose"}</option>
+                      {teacherRows.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  </Field>
+                </SheetForm>
+              </Sheet>
             );
           })}
         </div>
@@ -169,17 +166,15 @@ export default async function Allocations({ params }: { params: Promise<{ school
                 <div key={i.classId + i.subjectId}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/50 bg-warning-soft px-3 py-2 text-sm">
                   <span><b>{cName} · {sName}</b> — {i.pool.length} teachers are eligible; pick who takes this class:</span>
-                  <form action={setAllocation.bind(null, slug, i.classId, i.subjectId)}
-                    className="flex items-center gap-1">
-                    <select name="teacherId" className="rounded-md border border-border bg-card px-2 py-1 text-xs">
-                      {i.pool.map((p) => (
-                        <option key={p.staffId} value={p.staffId}>
-                          {teacherName(p.staffId)}{p.role === "assistant" ? " (assistant)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                    <SubmitButton className="rounded border border-border bg-card px-2 py-1 text-[12.5px]" pendingText="…">Pin</SubmitButton>
-                  </form>
+                  <Sheet id={`tie-${i.classId}-${i.subjectId}`} look="ghost" label="Choose" title={`${sName} in ${cName}`} sub="More than one teacher could take it.">
+                    <SheetForm action={setAllocation.bind(null, slug, i.classId, i.subjectId)} save="Save">
+                      <Field label="Who takes it?">
+                        <select name="teacherId" className={inputCls}>
+                          {i.pool.map((p) => <option key={p.staffId} value={p.staffId}>{teacherName(p.staffId)}{p.role === "assistant" ? " (assistant)" : ""}</option>)}
+                        </select>
+                      </Field>
+                    </SheetForm>
+                  </Sheet>
                 </div>
               );
             })}

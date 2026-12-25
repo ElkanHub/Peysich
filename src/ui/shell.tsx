@@ -1,6 +1,8 @@
 import { registry } from "@/modules/registry";
 import type { Role } from "@/modules/types";
 import { AppNav, type NavEntry } from "./nav";
+import { Suspense } from "react";
+import { Back } from "./back";
 import { Breadcrumbs } from "./breadcrumbs";
 import { HowToButton, HowToPanel } from "@/help/how-to-button";
 import { Finder } from "./finder";
@@ -42,10 +44,10 @@ export function Shell({ schoolName, role, userName, modules, badges, logoUrl, av
       <AppNav schoolName={schoolName} role={role} userName={userName} items={items}
         avatarUrl={avatarUrl} logoUrl={logoUrl} />
       <div className="min-w-0 flex-1">
-        {/* the breadcrumb bar is desktop chrome; a phone has one ink bar and a back chevron in the page header */}
+        {/* the breadcrumb bar is desktop chrome; a phone has one ink bar. Back is the top left corner of both */}
         <header className="sticky top-0 z-30 hidden h-12 items-center justify-between gap-3 border-b border-border bg-card/85 px-4 backdrop-blur print:hidden lg:flex lg:px-8">
           <RouteProgress />
-          <Breadcrumbs root={schoolName} />
+          <Suspense fallback={<span />}><Back on="paper" instead={<Breadcrumbs root={schoolName} />} /></Suspense>
           <div className="flex shrink-0 items-center gap-3">
             <FindButton />
             <HowToButton />

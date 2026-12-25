@@ -16,7 +16,7 @@ export function SubmitButton({ children, className, pendingText, ...rest }: {
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   const { pending } = useFormStatus();
   return (
-    <button disabled={pending} aria-busy={pending} {...rest}
+    <button aria-busy={pending} {...rest} disabled={pending || rest.disabled}
       className={cn(className, "inline-flex items-center justify-center gap-1.5 disabled:opacity-60")}>
       {pending && <Loader2 size={13} className="shrink-0 animate-spin" />}
       {pending && pendingText ? pendingText : children}
@@ -32,6 +32,17 @@ const FLASH_TEXT: Record<string, { tone: "success" | "error"; text: string }> = 
 };
 
 type Msg = { tone: "success" | "error"; text: string; undo?: string; art: StateName };
+
+/** Tell whoever is waiting for the answer to a save (the side panel, ui/sheet.tsx). */
+type Heard = (m: { tone: "success" | "error"; text: string }) => void;
+const ears = new Set<Heard>();
+export function onFlash(f: Heard) { ears.add(f); return () => { ears.delete(f); }; }
+
+/** The same toast, from a form that saves without leaving the page. */
+export function say(text: string) {
+  const u = new URL(window.location.href); u.searchParams.set("flash", text);
+  window.history.replaceState(null, "", u.pathname + u.search);
+}
 
 /** Toast driven by a ?flash= URL param set by server actions on redirect
  *  (see lib/flash.ts). A legacy key, or a sentence — "!" prefix = error.
@@ -54,6 +65,7 @@ export function Flash() {
         : { tone: "success" as const, text: code };
       const art = (p.get("art") as StateName | null) ?? (m.tone === "error" ? "error" : "saved");
       setMsg({ ...m, undo, art });
+      ears.forEach((f) => f(m));
       setUndone(false);
       p.delete("flash"); p.delete("undo"); p.delete("art");
       const q = p.toString();
