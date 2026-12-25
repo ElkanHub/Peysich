@@ -10,7 +10,7 @@ import { mnotifyConfigured } from "./providers/mnotify";
 import { telegramConfigured } from "./providers/telegram";
 import { render, type Vars } from "./render";
 import { getSettings } from "./settings";
-import { smsParts } from "./sms-parts";
+import { plainSms, smsParts } from "./sms-parts";
 import { normContact, outsideLimit } from "@/core/clock";
 import { TEMPLATES, urgentByDefault, type MessageKind } from "./templates";
 import { getBalance, getPrices, ghs, type Channel } from "./wallet";
@@ -102,7 +102,7 @@ export function route(o: Pick<NotifyOpts, "school" | "kind" | "vars" | "link" | 
         fromName: o.school.name, ...(o.doc ? { doc: o.doc } : {}) } });
   // the one paid channel: an SMS by mNotify, from the shared sender
   if (r.phone && env.sms && !o.freeOnly && may(r.phone)) {
-    const body = withSchoolName(text, o.school.name);
+    const body = plainSms(withSchoolName(text, o.school.name));
     const parts = smsParts(body);
     out.push({ channel: "sms", to: r.phone, body, parts, price: parts * env.smsPrice, meta: {} });
   }
@@ -250,8 +250,8 @@ export async function notify(opts: NotifyOpts): Promise<NotifyResult> {
 export function sentSentence(r: NotifyResult, who = "parents") {
   const out: string[] = [];
   if (r.sent) out.push(`${r.sent} ${who} told (${r.channels.sms} SMS · ${ghs(r.costPesewas)}).`);
-  if (r.held) out.push(`${r.held} SMS waiting — not enough messaging balance. They send by themselves after a top-up under Billing.`);
-  if (r.free) out.push(`${r.free} reached free — ${[r.channels.push && `${r.channels.push} in the app`, r.channels.telegram && `${r.channels.telegram} on Telegram`, r.channels.email && `${r.channels.email} by email`].filter(Boolean).join(", ")}.`);
+  if (r.held) out.push(`${r.held} SMS waiting for balance. They send by themselves once you top up.`);
+  if (r.free) out.push(`${r.free} reached free: ${[r.channels.push && `${r.channels.push} in the app`, r.channels.telegram && `${r.channels.telegram} on Telegram`, r.channels.email && `${r.channels.email} by email`].filter(Boolean).join(", ")}.`);
   if (r.testStopped) out.push(`${r.testStopped} SMS not sent: this is a test school.`);
   return out.join(" ");
 }

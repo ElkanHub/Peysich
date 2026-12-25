@@ -26,20 +26,21 @@ export function ConfirmButton({
   return (
     <>
       <button ref={btn} type="button" disabled={disabled} className={cn(className ?? btnCls)}
-        onClick={() => dlg.current?.showModal()}>
+        onClick={() => { dlg.current?.showModal(); dlg.current?.focus(); }}>
         {children}
       </button>
-      <dialog ref={dlg}
-        className="w-[calc(100%-32px)] max-w-[440px] rounded-2xl border border-border bg-card p-0 text-foreground shadow-[var(--shadow-lg)] backdrop:bg-black/50"
+      {/* a phone: along the bottom, under the thumb, where the side panel's buttons are; a computer: the middle */}
+      <dialog ref={dlg} tabIndex={-1} aria-label={title}
+        className="mx-0 mb-0 mt-auto max-h-[calc(100dvh-var(--sat)-24px)] w-full max-w-full overflow-y-auto rounded-t-2xl border-t border-border bg-card p-0 text-left text-foreground shadow-[var(--shadow-lg)] outline-none backdrop:bg-black/50 sm:m-auto sm:max-w-[440px] sm:rounded-2xl sm:border"
         onClick={(e) => { if (e.target === dlg.current) dlg.current?.close(); }}>
-        <div className="p-6">
+        <div className="p-5 pb-[calc(1.25rem+var(--sab))] sm:p-6">
           <h2 className="text-[19px] font-bold leading-snug">{title}</h2>
           {body && <div className="mt-3 text-[15.5px] leading-relaxed text-muted-foreground">{body}</div>}
-          <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <div className="mt-6 flex gap-2 sm:justify-end">
             <button type="button" className={cn(btnGhostCls, "h-11 text-[15px]")} onClick={() => dlg.current?.close()}>
               {cancelLabel}
             </button>
-            <button type="button" className={cn(danger ? btnDangerCls : btnCls, "h-11 text-[15px]")}
+            <button type="button" className={cn(danger ? btnDangerCls : btnCls, "h-11 text-[15px] max-sm:flex-1")}
               onClick={() => { dlg.current?.close(); btn.current?.form?.requestSubmit(); }}>
               {confirmLabel}
             </button>
