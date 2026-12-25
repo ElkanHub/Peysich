@@ -4,10 +4,12 @@ import { db } from "@/db";
 import { staff } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
+import { Sheet } from "@/ui/sheet";
+import { StaffForm } from "./staff-form";
 import { DataTable, Empty, PageHeader, Tr, Td, Badge, Row, RowList, btnGhostCls, btnCls } from "@/ui/kit";
 import { Pagination, SearchBox, Filters } from "@/ui/list-controls";
 import { PER_PAGE } from "@/lib/utils";
-import { discardOnboarding } from "./staff-actions";
+import { addStaff, discardOnboarding } from "./staff-actions";
 import { SubmitButton } from "@/ui/feedback";
 
 const TYPE_LABEL: Record<string, string> = { teaching: "Teacher", admin: "Office", support: "Support" };
@@ -38,7 +40,7 @@ export default async function Staff({ params, searchParams }: {
     db.select({ type: staff.staffType, n: sql<number>`count(*)` }).from(staff)
       .where(and(eq(staff.schoolId, school.id), eq(staff.status, "active")))
       .groupBy(staff.staffType),
-    db.select({ id: staff.id, name: staff.name }).from(staff)
+    db.select({ id: staff.id, name: staff.name, phone: staff.phone, staffType: staff.staffType }).from(staff)
       .where(and(eq(staff.schoolId, school.id), eq(staff.status, "draft"))),
   ]);
   const tally = (t: string) => Number(mix.find((m) => m.type === t)?.n ?? 0);
@@ -51,7 +53,11 @@ export default async function Staff({ params, searchParams }: {
   return (
     <div className="max-w-4xl">
       <PageHeader title="Staff" sub={status === "left" ? `${n} people who have left.` : `${n} people work here.`}
-        action={{ href: "/staff/new", label: "Add staff" }} />
+        action={
+          <Sheet id="new" label="Add staff" title="Add staff" sub="Name, phone and what they do. Everything else can wait.">
+            <StaffForm action={addStaff.bind(null, slug, null)} />
+          </Sheet>
+        } />
 
       <div className="mb-4 flex flex-wrap gap-2">
         <Link href="/staff/allocations" className={btnGhostCls}>Who teaches what</Link>
@@ -66,7 +72,9 @@ export default async function Staff({ params, searchParams }: {
               <li key={d.id} className="flex items-center justify-between gap-2">
                 <span>{d.name}</span>
                 <span className="flex items-center gap-2">
-                  <Link href={`/staff/new?draft=${d.id}`} className="text-[14px] font-medium text-primary">Finish →</Link>
+                  <Sheet id={`draft-${d.id}`} look="link" label="Finish" title="Finish adding" sub={d.name}>
+                    <StaffForm action={addStaff.bind(null, slug, d.id)} s={d} />
+                  </Sheet>
                   <form action={discardOnboarding.bind(null, slug, d.id)}>
                     <SubmitButton className="text-xs text-danger underline-offset-2 hover:underline">Discard</SubmitButton>
                   </form>
@@ -89,7 +97,7 @@ export default async function Staff({ params, searchParams }: {
         <Empty art={sp.search || sp.type || sp.status ? "empty-search" : "empty-staff"}
           title={sp.search || sp.type || sp.status ? "No staff match" : "No staff yet"}
           hint={sp.search || sp.type || sp.status ? "Try another name, or clear the filters." : "Add your first teacher and they can sign in on their own phone."}
-          action={!(sp.search || sp.type || sp.status) ? <Link href="/staff/new" className={btnCls}>Add staff</Link> : undefined} />
+          action={!(sp.search || sp.type || sp.status) ? <Link href="/staff?open=new" className={btnCls}>Add staff</Link> : undefined} />
       ) : (<>
         <RowList className="md:hidden">
           {rows.map((s) => (

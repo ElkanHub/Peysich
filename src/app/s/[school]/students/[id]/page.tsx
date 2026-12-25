@@ -2,7 +2,10 @@ import { Phone } from "lucide-react";
 import { childTerms } from "@/core/attendance-book";
 import { balancesFor } from "@/modules/fees/engine";
 import { fmtDate } from "@/lib/day";
-import { Facts, Fold, PersonHeader } from "@/ui/person";
+import { Suspense } from "react";
+import { EmergencyForm, LeaveForm, PlaceForm } from "./panels";
+import { relationOptions } from "../student-form";
+import { Facts, PersonHeader } from "@/ui/person";
 import { schoolToday } from "@/core/clock";
 import { classDuring } from "@/core/placement";
 import { getViewingTerm, pickerTerms } from "@/core/terms";
@@ -20,12 +23,14 @@ import {
 } from "@/db/schema";
 import { requireSchool, getCurrentTerm, getTeacherScope } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
-import { Card, DataTable, Field, Stat, StatStrip, Tabs, Tr, Td, Badge, Empty, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Card, DataTable, Field, Stat, StatStrip, Tabs, Tr, Td, Badge, Empty, RowList, SectionHead, Skeleton, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
 import { IssueLoginButton, ResetPasswordButton } from "@/ui/issue-login";
 import { PhotoUploader, DocumentUploader } from "./uploaders";
-import { addStudentItem, returnStudentItem, savePaymentNote, cancelExit, updateStudentDetails } from "./actions";
+import { addStudentItem, returnStudentItem, savePaymentNote, cancelExit, updateStudent, updateStudentDetails } from "./actions";
 import { addGuardianToStudent } from "../../guardians/actions";
 import { SubmitButton } from "@/ui/feedback";
+import { ConfirmButton } from "@/ui/confirm";
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const TABS = ["profile", "academics", "performance", "fees", "documents"] as const;
@@ -76,6 +81,7 @@ export default async function StudentFile({ params, searchParams }: {
     .innerJoin(guardians, eq(studentGuardians.guardianId, guardians.id))
     .where(eq(studentGuardians.studentId, id));
   const first = gs.find((g) => g.isPrimary) ?? gs[0];
+  const allClasses = isAdmin ? await db.select({ id: classes.id, name: classes.name }).from(classes).where(eq(classes.schoolId, school.id)).orderBy(classes.name) : [];
 
   return (
     <div className="max-w-3xl">
@@ -86,10 +92,37 @@ export default async function StudentFile({ params, searchParams }: {
           {first && <a href={`tel:${first.phone.replace(/\s/g, "")}`} className={btnGhostCls}><Phone size={16} /> Call {first.relation === "mother" || first.relation === "father" ? first.relation : "parent"}</a>}
         </>}
         more={<>
-          {isAdmin && <Link href={`/students/${id}/edit`}>Edit details</Link>}
-          {s.status === "active" && <Link href={`/students/${id}/emergency`}>Emergency: who to call</Link>}
-          {isAdmin && <Link href={`/students/${id}/enroll`}>{s.status === "active" ? "Change class or year" : "Bring back to school"}</Link>}
-          {isAdmin && s.status === "active" && <Link href={`/students/${id}/exit`} className="text-danger">Leaving the school</Link>}
+          {isAdmin && (
+            <Sheet id="edit" look="menu" label="Name, class and number" title="Name, class and number" sub={`${s.firstName} ${s.lastName}`}>
+              <SheetForm action={updateStudent.bind(null, slug, id)} save="Save">
+                <Field label="First name"><input name="firstName" required defaultValue={s.firstName} className={inputCls} /></Field>
+                <Field label="Last name"><input name="lastName" required defaultValue={s.lastName} className={inputCls} /></Field>
+                <Field label="Other names" optional><input name="otherNames" defaultValue={s.otherNames ?? ""} className={inputCls} /></Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Boy or girl"><select name="sex" defaultValue={s.sex} className={inputCls}><option value="male">Boy</option><option value="female">Girl</option></select></Field>
+                  <Field label="Class"><select name="classId" defaultValue={s.classId ?? ""} className={inputCls}><option value="">No class</option>{allClasses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+                  <Field label="Admission number"><input name="admissionNo" defaultValue={s.admissionNo} className={inputCls} /></Field>
+                  <Field label="Joined on"><input name="admittedOn" type="date" defaultValue={s.admittedOn ?? ""} className={inputCls} /></Field>
+                </div>
+                <Field label="Day student or boarder"><select name="attendance" defaultValue={s.boarding ? "boarder" : "day"} className={inputCls}><option value="day">Day student</option><option value="boarder">Boarder</option></select></Field>
+              </SheetForm>
+            </Sheet>
+          )}
+          {s.status === "active" && (
+            <Sheet id="emergency" look="menu" label="Emergency: tell the parents" title="Emergency" sub={`Tell ${s.firstName}'s parents now. Choose what has happened.`}>
+              <Suspense fallback={<Skeleton className="h-64" />}><EmergencyForm slug={slug} school={school} s={s} parents={gs} /></Suspense>
+            </Sheet>
+          )}
+          {isAdmin && (
+            <Sheet id="enroll" look="menu" label={s.status === "active" ? "Change class or year" : "Bring back to school"} title={s.status === "active" ? "Change class or year" : `Bring ${s.firstName} back`} sub={`${s.firstName} ${s.lastName}`}>
+              <Suspense fallback={<Skeleton className="h-64" />}><PlaceForm slug={slug} school={school} s={s} /></Suspense>
+            </Sheet>
+          )}
+          {isAdmin && s.status === "active" && (
+            <Sheet id="exit" look="menu" className="text-danger" label="Leaving the school" title={`${s.firstName} is leaving`} sub="Nothing is deleted.">
+              <Suspense fallback={<Skeleton className="h-64" />}><LeaveForm slug={slug} school={school} s={s} /></Suspense>
+            </Sheet>
+          )}
         </>} />
 
       {/* offboarded file: the exit record, its documents, and the way back */}
@@ -128,7 +161,7 @@ export default async function StudentFile({ params, searchParams }: {
           )}
           <Card>
             <h2 className="text-[16px] font-semibold">Parents</h2>
-            {gs.length === 0 && <p className="mt-2 text-[15px] text-muted-foreground">Nobody yet. Add one under “Second parent or emergency contact” below.</p>}
+            {gs.length === 0 && <p className="mt-2 text-[15px] text-muted-foreground">Nobody yet.</p>}
             <ul className="mt-1 divide-y divide-border">
               {gs.map((g) => (
                 <li key={g.id} className="flex items-center justify-between gap-3 py-2.5">
@@ -141,6 +174,24 @@ export default async function StudentFile({ params, searchParams }: {
               ))}
             </ul>
             {(s.emergencyName || s.emergencyPhone) && <p className="border-t border-border pt-2.5 text-[14.5px]"><span className="text-muted-foreground">If nobody answers:</span> {[s.emergencyName, s.emergencyPhone].filter(Boolean).join(", ")}</p>}
+            {isAdmin && (
+              <Sheet id="parent" look="link" label="Add a parent" title={`Add a parent for ${s.firstName}`}>
+                <SheetForm action={addGuardianToStudent.bind(null, slug, s.id)} save="Add parent" pending="Adding…">
+                  <Field label="Full name"><input name="name" required className={inputCls} /></Field>
+                  <Field label="Phone"><input name="phone" type="tel" required className={inputCls} /></Field>
+                  <p className="-mt-2 text-[14px] text-muted-foreground">If the phone is already on file, the same parent is used.</p>
+                  <Field label="Who"><select name="relation" className={inputCls}>{relationOptions}</select></Field>
+                  <Field label="How to reach them">
+                    <select name="contactPref" className={inputCls}>
+                      <option value="phone">Call them</option>
+                      <option value="sms">Send SMS</option>
+                      <option value="portal">They use the app</option>
+                    </select>
+                  </Field>
+                  <label className="flex min-h-11 items-center gap-2.5 text-[15.5px]"><input type="checkbox" name="isPrimary" defaultChecked={gs.length === 0} /> Main contact for bills and pick-up</label>
+                </SheetForm>
+              </Sheet>
+            )}
           </Card>
           <Card>
             <h2 className="text-[16px] font-semibold">About {s.firstName}</h2>
@@ -151,7 +202,7 @@ export default async function StudentFile({ params, searchParams }: {
             ].filter(([l, v]) => l !== "Room" || v) as [string, React.ReactNode][]} />
           </Card>
           {isAdmin && (
-            <MoreDetails slug={slug} s={s} photoUrl={photoUrl} hasGuardian={gs.length > 0} login={s.userId ? login?.username ?? login?.email ?? null : null} />
+            <MoreDetails slug={slug} s={s} photoUrl={photoUrl} login={s.userId ? login?.username ?? login?.email ?? null : null} />
           )}
         </div>
       )}
@@ -181,134 +232,53 @@ export default async function StudentFile({ params, searchParams }: {
 
 type S = typeof students.$inferSelect;
 
-const Group = Fold;
-const SaveBtn = () => <SubmitButton className={btnGhostCls + " sm:col-span-2 mt-1"} pendingText="Saving…">Save</SubmitButton>;
-
-/** Everything the one-screen Add form left out, folded away. Each group is
- *  its own form and writes only its own fields (updateStudentDetails). */
-function MoreDetails({ slug, s, photoUrl, hasGuardian, login }: {
-  slug: string; s: S; photoUrl: string | null; hasGuardian: boolean; login: string | null;
-}) {
+/** What the one-screen Add form left out: a row each, saying what is there now.
+ *  Each panel writes only its own fields (updateStudentDetails). */
+function MoreDetails({ slug, s, photoUrl, login }: { slug: string; s: S; photoUrl: string | null; login: string | null }) {
   const save = updateStudentDetails.bind(null, slug, s.id);
+  const say = (...v: (string | null)[]) => v.filter(Boolean).join(", ") || "Not filled in";
   return (
-    <Card className="md:col-span-2">
-      <h2 className="text-[16px] font-semibold">Add or change details</h2>
-      <div className="mt-1">
-        <Group title="Student login" hint={login ?? "Not made yet"}>
-          <div className="flex items-center justify-between gap-3 text-[15px]">{login ? <><span className="break-all">{login}</span><ResetPasswordButton slug={slug} kind="student" id={s.id} /></> : <><span className="text-muted-foreground">{s.firstName} can then see homework and results.</span><IssueLoginButton slug={slug} kind="student" id={s.id} /></>}</div>
-        </Group>
-        <Group title="Birth, ID and address">
-          <form action={save} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+    <div className="md:col-span-2">
+      <SectionHead title="Add or change details" className="mt-2" />
+      <RowList>
+        <Sheet id="birth" look="row" rowTitle="Birth, ID and address" rowSub={say(s.dob && fmtDate(s.dob, { year: true }), s.address)} title="Birth, ID and address">
+          <SheetForm action={save} save="Save">
             <Field label="Date of birth"><input name="dob" type="date" defaultValue={s.dob ?? ""} className={inputCls} /></Field>
-            <Field label="National ID / birth cert no"><input name="idNumber" defaultValue={s.idNumber ?? ""} placeholder="GHA-XXXXXXXXX-X" className={inputCls} /></Field>
-            <Field label="Other names"><input name="otherNames" defaultValue={s.otherNames ?? ""} className={inputCls} /></Field>
-            <Field label="Day student / Boarder">
-              <select name="attendance" defaultValue={s.boarding ? "boarder" : "day"} className={inputCls}>
-                <option value="day">Day student</option><option value="boarder">Boarder</option>
-              </select>
-            </Field>
+            <Field label="Address"><input name="address" defaultValue={s.address ?? ""} className={inputCls} /></Field>
+            <Field label="National ID or birth certificate number"><input name="idNumber" defaultValue={s.idNumber ?? ""} placeholder="GHA-XXXXXXXXX-X" className={inputCls} /></Field>
             <Field label="Place of birth"><input name="placeOfBirth" defaultValue={s.placeOfBirth ?? ""} className={inputCls} /></Field>
             <Field label="Nationality"><input name="nationality" defaultValue={s.nationality ?? ""} placeholder="Ghanaian" className={inputCls} /></Field>
             <Field label="Hometown"><input name="hometown" defaultValue={s.hometown ?? ""} className={inputCls} /></Field>
             <Field label="Religion"><input name="religion" defaultValue={s.religion ?? ""} className={inputCls} /></Field>
-            <div className="sm:col-span-2"><Field label="Residential address"><input name="address" defaultValue={s.address ?? ""} className={inputCls} /></Field></div>
-            <SaveBtn />
-          </form>
-        </Group>
-        <Group title="Health">
-          <form action={save} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <Field label="School before this one"><input name="previousSchool" defaultValue={s.previousSchool ?? ""} placeholder="Sunrise Academy, finished Basic 3" className={inputCls} /></Field>
+          </SheetForm>
+        </Sheet>
+        <Sheet id="health" look="row" rowTitle="Health" rowSub={say(s.medicalNotes, s.bloodGroup && `Blood group ${s.bloodGroup}`)} title="Health">
+          <SheetForm action={save} save="Save">
+            <Field label="Allergies, conditions, medicine"><textarea name="medicalNotes" rows={4} defaultValue={s.medicalNotes ?? ""} placeholder="Asthmatic, inhaler in school bag. No groundnuts." className={inputCls} /></Field>
+            <p className="-mt-2 text-[14px] text-muted-foreground">Their teachers see this.</p>
             <Field label="Blood group">
               <select name="bloodGroup" defaultValue={s.bloodGroup ?? ""} className={inputCls}>
-                <option value="">Unknown</option>
+                <option value="">Not known</option>
                 {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((g) => <option key={g}>{g}</option>)}
               </select>
             </Field>
-            <div />
-            <div className="sm:col-span-2">
-              <Field label="Allergies, conditions, medicine (the class teacher sees this)">
-                <textarea name="medicalNotes" rows={3} defaultValue={s.medicalNotes ?? ""}
-                  placeholder="e.g. Asthmatic — inhaler in school bag. No groundnuts." className={inputCls} />
-              </Field>
-            </div>
-            <SaveBtn />
-          </form>
-        </Group>
-        <Group title="Previous school">
-          <form action={save} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <Field label="Previous school & last grade completed">
-                <input name="previousSchool" defaultValue={s.previousSchool ?? ""} placeholder="Sunrise Academy — completed B3" className={inputCls} />
-              </Field>
-            </div>
-            <SaveBtn />
-          </form>
-        </Group>
-        <Group title="Photo">
+          </SheetForm>
+        </Sheet>
+        <Sheet id="nobody" look="row" rowTitle="If no parent answers" rowSub={say(s.emergencyName, s.emergencyPhone)} title="If no parent answers, call">
+          <SheetForm action={save} save="Save">
+            <Field label="Name"><input name="emergencyName" defaultValue={s.emergencyName ?? ""} placeholder="Kwame Mensah, uncle" className={inputCls} /></Field>
+            <Field label="Phone"><input name="emergencyPhone" type="tel" defaultValue={s.emergencyPhone ?? ""} className={inputCls} /></Field>
+          </SheetForm>
+        </Sheet>
+        <Sheet id="photo" look="row" rowTitle="Photo" rowSub={photoUrl ? "Added" : "Not added yet"} title={`${s.firstName}'s photo`}>
           <PhotoUploader slug={slug} studentId={s.id} enabled={r2Enabled} currentUrl={photoUrl} initials={`${s.firstName[0]}${s.lastName[0]}`} />
-        </Group>
-        <Group title="Documents">
-          <p className="mb-3 text-[13.5px] text-muted-foreground">
-            Birth certificate, immunization card, past reports. Everything filed so far is on the{" "}
-            <Link href="?tab=documents" className="font-medium text-primary">Papers tab</Link>.
-          </p>
-          {r2Enabled
-            ? <DocumentUploader slug={slug} studentId={s.id} />
-            : <p className="text-sm text-muted-foreground">Uploads are not switched on yet. Record paper originals below.</p>}
-          <form action={addStudentItem.bind(null, slug, s.id)} className="mt-4 grid grid-cols-1 gap-2.5 border-t border-border pt-4 sm:grid-cols-2">
-            <p className="sm:col-span-2 text-[13px] font-semibold">School items they are holding</p>
-            <Field label="Item"><input name="itemName" placeholder="Birth certificate (original)" className={inputCls} /></Field>
-            <Field label="Kept at (be precise)"><input name="location" placeholder="Office cabinet A · folder 12" className={inputCls} /></Field>
-            <Field label="Received from"><input name="receivedFrom" className={inputCls} /></Field>
-            <Field label="Note"><input name="note" className={inputCls} /></Field>
-            <SubmitButton className={btnGhostCls + " sm:col-span-2 mt-1"} pendingText="Saving…">Record item</SubmitButton>
-          </form>
-        </Group>
-        <Group title="Second parent or emergency contact">
-          <form action={addGuardianToStudent.bind(null, slug, s.id)} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <p className="sm:col-span-2 text-[13px] font-semibold">{hasGuardian ? "Another parent or guardian" : "Parent or guardian"}</p>
-            <Field label="Full name"><input name="name" required className={inputCls} /></Field>
-            <Field label="Phone (reuses an existing parent)"><input name="phone" required className={inputCls} /></Field>
-            <Field label="Who">
-              <select name="relation" className={inputCls}>
-                {["parent", "mother", "father", "grandparent", "aunt", "uncle", "sibling", "other"]
-                  .map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
-            </Field>
-            <Field label="How to reach them">
-              <select name="contactPref" className={inputCls}>
-                <option value="phone">Call them</option>
-                <option value="sms">Send SMS</option>
-                <option value="portal">They use the app</option>
-              </select>
-            </Field>
-            <label className="sm:col-span-2 flex items-center gap-2 text-[14px]">
-              <input type="checkbox" name="isPrimary" defaultChecked={!hasGuardian} /> Main contact for bills and pick-up
-            </label>
-            <SubmitButton className={btnGhostCls + " sm:col-span-2 mt-1"} pendingText="Saving…">Add guardian</SubmitButton>
-          </form>
-          <form action={save} className="mt-4 grid grid-cols-1 gap-2.5 border-t border-border pt-4 sm:grid-cols-2">
-            <p className="sm:col-span-2 text-[13px] font-semibold">If no parent answers, call</p>
-            <Field label="Name & relation"><input name="emergencyName" defaultValue={s.emergencyName ?? ""} placeholder="Uncle — Kwame Mensah" className={inputCls} /></Field>
-            <Field label="Phone"><input name="emergencyPhone" defaultValue={s.emergencyPhone ?? ""} className={inputCls} /></Field>
-            <SaveBtn />
-          </form>
-        </Group>
-        <Group title="How this family pays">
-          <form action={savePaymentNote.bind(null, slug, s.id)}>
-            <Field label="How & where this family pays (kept on the student file)">
-              <textarea name="paymentNote" rows={2} defaultValue={s.paymentNote ?? ""}
-                placeholder="e.g. Father pays via MoMo 024 XXX XXXX, week 2 of term. Sibling discount approved by head."
-                className={inputCls} />
-            </Field>
-            <SubmitButton className={btnGhostCls + " mt-2"} pendingText="Saving…">Save</SubmitButton>
-          </form>
-          <p className="mt-3 text-[13.5px] text-muted-foreground">
-            Transport, scholarships and one-off adjustments are on the{" "}
-            <Link href="?tab=fees" className="font-medium text-primary">Fees tab</Link>.
-          </p>
-        </Group>
-      </div>
-    </Card>
+        </Sheet>
+        <Sheet id="login" look="row" rowTitle="Their own login" rowSub={login ?? "Not made yet"} title={`${s.firstName}'s login`} sub="To see homework and results.">
+          {login ? <><p className="text-[15.5px]">They sign in as <b className="selectable break-all">{login}</b></p><ResetPasswordButton slug={slug} kind="student" id={s.id} /></> : <IssueLoginButton slug={slug} kind="student" id={s.id} />}
+        </Sheet>
+      </RowList>
+    </div>
   );
 }
 
@@ -389,7 +359,7 @@ async function DocumentsTab({ slug, schoolId, studentId, isAdmin }: {
         </p>
         {files.length === 0
           ? <div className="mt-3"><Empty title="No documents yet"
-              hint={r2Enabled ? "Upload the first document below." : "Uploads are not switched on yet. Record paper originals below."} /></div>
+              hint={r2Enabled ? "Add the first one." : "Uploads are not switched on yet. Record the paper originals below."} /></div>
           : (
             <div className="mt-3">
               <DataTable head={["Document", "Type", "Added", "By", ""]}>
@@ -408,9 +378,7 @@ async function DocumentsTab({ slug, schoolId, studentId, isAdmin }: {
             </div>
           )}
         {isAdmin && r2Enabled && (
-          <div className="mt-4 border-t border-border pt-4">
-            <DocumentUploader slug={slug} studentId={studentId} />
-          </div>
+          <div className="mt-3"><Sheet id="scan" look="ghost" hold label="Add a scan or photo" title="Add a scan or photo"><DocumentUploader slug={slug} studentId={studentId} /></Sheet></div>
         )}
       </Card>
 
@@ -421,7 +389,7 @@ async function DocumentsTab({ slug, schoolId, studentId, isAdmin }: {
         </p>
         {items.length === 0
           ? <div className="mt-3"><Empty title="Nothing held"
-              hint='e.g. "Birth certificate (original) — Office cabinet A, folder 12".' /></div>
+              hint='Record a paper the office is keeping and where it is.' /></div>
           : (
             <div className="mt-3">
               <DataTable head={["Item", "Kept at", "Received", "Status", ""]}>
@@ -434,15 +402,14 @@ async function DocumentsTab({ slug, schoolId, studentId, isAdmin }: {
                       {fmtDate(it.receivedAt)} · {it.receivedBy}</Td>
                     <Td>{it.returnedAt
                       ? <Badge>returned {fmtDate(it.returnedAt)}</Badge>
-                      : <Badge tone="brand">in custody</Badge>}</Td>
+                      : <Badge tone="brand">in the office</Badge>}</Td>
                     <Td>
                       {isAdmin && !it.returnedAt && (
-                        <form action={returnStudentItem.bind(null, slug, studentId, it.id)}
-                          className="flex items-center gap-1">
-                          <input name="returnedTo" placeholder="returned to…"
-                            className="w-28 rounded-md border border-border px-2 py-1 text-[13px]" />
-                          <SubmitButton className="rounded border border-border px-2 py-1 text-[13px] hover:bg-muted">Return</SubmitButton>
-                        </form>
+                        <Sheet id={`return-${it.id}`} look="link" label="Give back" title={`Give back: ${it.itemName}`}>
+                          <SheetForm action={returnStudentItem.bind(null, slug, studentId, it.id)} save="Given back">
+                            <Field label="Who took it?"><input name="returnedTo" placeholder="Mother, Akosua Mensah" className={inputCls} /></Field>
+                          </SheetForm>
+                        </Sheet>
                       )}
                     </Td>
                   </Tr>
@@ -451,14 +418,14 @@ async function DocumentsTab({ slug, schoolId, studentId, isAdmin }: {
             </div>
           )}
         {isAdmin && (
-          <form action={addStudentItem.bind(null, slug, studentId)}
-            className="mt-4 grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-2">
-            <Field label="Item"><input name="itemName" required placeholder="Birth certificate (original)" className={inputCls} /></Field>
-            <Field label="Kept at (be precise)"><input name="location" required placeholder="Office cabinet A · folder 12" className={inputCls} /></Field>
-            <Field label="Received from"><input name="receivedFrom" placeholder="Mother — Akosua Mensah" className={inputCls} /></Field>
-            <Field label="Note"><input name="note" className={inputCls} /></Field>
-            <SubmitButton className={btnGhostCls + " sm:col-span-2"}>Record item</SubmitButton>
-          </form>
+          <div className="mt-3"><Sheet id="item" look="ghost" label="Record a paper we are keeping" title="Record a paper we are keeping">
+            <SheetForm action={addStudentItem.bind(null, slug, studentId)} save="Record it">
+              <Field label="What is it?"><input name="itemName" required placeholder="Birth certificate, original" className={inputCls} /></Field>
+              <Field label="Where is it kept?"><input name="location" required placeholder="Office cabinet A, folder 12" className={inputCls} /></Field>
+              <Field label="Who gave it?" optional><input name="receivedFrom" className={inputCls} /></Field>
+              <Field label="Note" optional><input name="note" className={inputCls} /></Field>
+            </SheetForm>
+          </Sheet></div>
         )}
       </Card>
     </div>
@@ -477,12 +444,14 @@ async function FeesTab({ slug, schoolId, studentId, paymentNote, isAdmin }: {
           A note for the office, so the next cashier knows too.
         </p>
         {isAdmin ? (
-          <form action={savePaymentNote.bind(null, slug, studentId)} className="mt-3">
-            <textarea name="paymentNote" rows={2} defaultValue={paymentNote ?? ""}
-              placeholder='e.g. "Father pays via MoMo 024 XXX XXXX, usually week 2 of term. Backup: GCB Adum branch, standing order."'
-              className={inputCls} />
-            <SubmitButton className={btnGhostCls + " mt-2"} pendingText="Saving…">Save</SubmitButton>
-          </form>
+          <>
+            <p className={`mt-2 whitespace-pre-wrap text-[15px] ${paymentNote ? "" : "text-muted-foreground"}`}>{paymentNote || "Nothing written yet."}</p>
+            <Sheet id="pays" look="link" label={paymentNote ? "Change the note" : "Write a note"} title="How this family pays">
+              <SheetForm action={savePaymentNote.bind(null, slug, studentId)} save="Save">
+                <Field label="How, when and from which number"><textarea name="paymentNote" rows={5} defaultValue={paymentNote ?? ""} placeholder="Father pays by MoMo from 024 XXX XXXX, usually week 2 of term." className={inputCls} /></Field>
+              </SheetForm>
+            </Sheet>
+          </>
         ) : (
           <p className="mt-2 text-sm">{paymentNote ?? "—"}</p>
         )}
@@ -515,63 +484,48 @@ async function FeeArrangements({ slug, schoolId, studentId }: {
 
   return (
     <Card>
-      <h2 className="font-semibold">Fee arrangement for this child</h2>
-      <form action={setTransportRider.bind(null, slug, studentId)} className="mt-2.5 flex items-center gap-3">
-        <label className="flex items-center gap-1.5 text-[13.5px]">
-          <input type="checkbox" name="rider" defaultChecked={s?.transportRider} />
-          Uses school transport (transport fees apply)
-        </label>
-        <SubmitButton className={btnGhostCls + " px-2.5 py-1 text-[12.5px]"} pendingText="…">Save</SubmitButton>
-      </form>
-
-      <div className="mt-3 border-t border-border pt-3">
-        <p className="text-[13px] font-semibold">Scholarships &amp; discounts</p>
-        <ul className="mt-1.5 space-y-1 text-[13px]">
-          {mine.map((m) => {
-            const sc = schols.find((x) => x.id === m.scholarshipId);
-            return (
-              <li key={m.scholarshipId} className="flex items-center justify-between gap-2">
-                <span>{sc?.name ?? "—"}
-                  <span className="ml-2 text-[11.5px] text-muted-foreground">granted by {m.grantedBy}{m.note ? ` · ${m.note}` : ""}</span>
-                </span>
-                <SubmitButton formAction={revokeScholarship.bind(null, slug, studentId, m.scholarshipId)}
-                  className="text-[11.5px] text-danger underline-offset-2 hover:underline" pendingText="…">remove</SubmitButton>
-              </li>
-            );
-          })}
-          {!mine.length && <li className="text-muted-foreground">None.</li>}
-        </ul>
-        {schols.some((sc) => !mineIds.has(sc.id)) && (
-          <form action={grantScholarship.bind(null, slug, studentId)} className="mt-2 flex flex-wrap items-end gap-2">
-            <select name="scholarshipId" className={inputCls + " sm:w-48"}>
-              {schols.filter((sc) => !mineIds.has(sc.id)).map((sc) => (
-                <option key={sc.id} value={sc.id}>{sc.name}</option>
-              ))}
-            </select>
-            <input name="note" placeholder="note (why)" className={inputCls + " sm:w-40"} />
-            <SubmitButton className={btnGhostCls} pendingText="…">Grant</SubmitButton>
+      <h2 className="text-[16px] font-semibold">What is different for this child</h2>
+      <div className="mt-1 divide-y divide-border">
+        <div className="flex min-h-14 items-center justify-between gap-3 py-2">
+          <span><span className="block text-[15px] font-medium">School bus</span><span className="block text-[13.5px] text-muted-foreground">{s?.transportRider ? "Rides it and is billed for it" : "Does not ride it"}</span></span>
+          <form action={setTransportRider.bind(null, slug, studentId)}>
+            {!s?.transportRider && <input type="hidden" name="rider" value="on" />}
+            <SubmitButton className={btnGhostCls} pendingText="Saving…">{s?.transportRider ? "Stop billing the bus" : "Bill the bus"}</SubmitButton>
           </form>
-        )}
+        </div>
+        {mine.map((m) => (
+          <div key={m.scholarshipId} className="flex min-h-14 items-center justify-between gap-3 py-2">
+            <span><span className="block text-[15px] font-medium">{schols.find((x) => x.id === m.scholarshipId)?.name ?? "Discount"}</span><span className="block text-[13.5px] text-muted-foreground">Given by {m.grantedBy}{m.note ? `. ${m.note}` : ""}</span></span>
+            <form action={revokeScholarship.bind(null, slug, studentId, m.scholarshipId)}><ConfirmButton danger className={btnGhostCls + " text-danger"} title="Take this discount away?" body="The child pays the full amount on bills made from now on." confirmLabel="Take it away">Remove</ConfirmButton></form>
+          </div>
+        ))}
+        {adjs.map((a) => (
+          <div key={a.id} className="flex min-h-14 items-center justify-between gap-3 py-2" data-nums="">
+            <span className="min-w-0"><span className="block text-[15px] font-medium">{a.reason}</span><span className="block text-[13.5px] text-muted-foreground">{fmtDate(a.createdAt)}, by {a.createdBy}</span></span>
+            <span className={`shrink-0 text-[15px] font-semibold ${a.amountPesewas < 0 ? "text-success" : ""}`}>{a.amountPesewas < 0 ? `${ghs(-a.amountPesewas)} off` : `${ghs(a.amountPesewas)} more`}</span>
+          </div>
+        ))}
       </div>
-
-      <div className="mt-3 border-t border-border pt-3">
-        <p className="text-[13px] font-semibold">One-off adjustment</p>
-        <p className="text-[12px] text-muted-foreground">
-          Positive bills more (a fine, a lost book); negative waives. Applies to this term&apos;s
-          bill — instantly if it&apos;s already issued.
-        </p>
-        <form action={addAdjustment.bind(null, slug, studentId)} className="mt-2 flex flex-wrap items-end gap-2">
-          <input name="amountGhs" type="number" step="0.01" required placeholder="±GHS" className={inputCls + " !w-28 sm:w-24"} />
-          <input name="reason" required placeholder="reason (required)" className={inputCls + " sm:w-56"} />
-          <SubmitButton className={btnGhostCls} pendingText="…">Apply</SubmitButton>
-        </form>
-        {adjs.length > 0 && (
-          <ul className="mt-2 space-y-0.5 text-[12px] text-muted-foreground" data-nums="">
-            {adjs.map((a) => (
-              <li key={a.id}>{fmtDate(a.createdAt)} · {ghs(a.amountPesewas)} · {a.reason} · by {a.createdBy}</li>
-            ))}
-          </ul>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {schols.some((sc) => !mineIds.has(sc.id)) && (
+          <Sheet id="discount" look="ghost" label="Give a discount" title="Give a scholarship or discount">
+            <SheetForm action={grantScholarship.bind(null, slug, studentId)} save="Give it">
+              <Field label="Which one?"><select name="scholarshipId" className={inputCls}>{schols.filter((sc) => !mineIds.has(sc.id)).map((sc) => <option key={sc.id} value={sc.id}>{sc.name}</option>)}</select></Field>
+              <Field label="Why" optional><input name="note" className={inputCls} /></Field>
+            </SheetForm>
+          </Sheet>
         )}
+        <Sheet id="adjust" look="ghost" label="Add or take off an amount" title="Add or take off an amount" sub="It changes this term's bill at once.">
+          <SheetForm action={addAdjustment.bind(null, slug, studentId)} save="Save">
+            <div className="grid grid-cols-2 gap-2">
+              {[["off", "Take off"], ["on", "Add"]].map(([v, l]) => (
+                <label key={v} className="flex min-h-12 cursor-pointer items-center justify-center rounded-lg border border-border text-[15.5px] font-medium has-[:checked]:border-primary has-[:checked]:bg-brand-soft has-[:checked]:text-primary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary"><input type="radio" name="way" value={v} required className="sr-only" />{l}</label>
+              ))}
+            </div>
+            <Field label="How much, in GHS"><input name="amountGhs" type="number" step="0.01" min="0.01" required inputMode="decimal" className={inputCls + " !w-40"} /></Field>
+            <Field label="Why"><input name="reason" required placeholder="Lost library book" className={inputCls} /></Field>
+          </SheetForm>
+        </Sheet>
       </div>
     </Card>
   );

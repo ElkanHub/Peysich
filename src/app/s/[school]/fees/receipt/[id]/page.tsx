@@ -46,8 +46,6 @@ export default async function ReceiptPage({ params }: {
   return (
     <div className="mx-auto max-w-xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Link href={isAdmin ? "/fees" : `/fees?child=${d.student.id}`}
-          className="inline-flex h-11 items-center text-[14.5px] font-medium text-primary">← Fees</Link>
         <div className="flex flex-wrap items-center gap-2">
           <a href={`/api/fees/pdf/receipt/${p.id}`} target="_blank" className={big}>Download PDF</a>
           {canVoid && !p.voidedAt && (

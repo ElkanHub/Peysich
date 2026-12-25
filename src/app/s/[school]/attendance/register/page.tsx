@@ -10,7 +10,8 @@ import { getHolidayMap, isWeekend, mondayOf, termWeeks } from "@/core/calendar";
 import { childTerms, classTerms, letter, marksBetween } from "@/core/attendance-book";
 import { classesDuring, rosterOf, type OnRoll } from "@/core/placement";
 import { listTerms, pickerTerms } from "@/core/terms";
-import { Card, Empty, PageHeader, Tabs, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
+import { Sheet, SheetFoot } from "@/ui/sheet";
+import { Card, Empty, Field, PageHeader, Tabs, btnGhostCls, inputCls } from "@/ui/kit";
 import { DayStrip } from "@/ui/day-strip";
 import { WeekBars, rateTone } from "@/ui/marks";
 import { Panel } from "@/ui/panel";
@@ -54,7 +55,8 @@ export default async function RecordBook({ params, searchParams }: {
       : [await getStudentSelf(school.id, user.id)].filter((x) => x !== null);
     return (
       <div className="max-w-2xl space-y-4">
-        <PageHeader title="Attendance" sub="The school register, exactly as it was marked" action={picker} />
+        <PageHeader title="Attendance" sub="The school register, exactly as it was marked" />
+        <div className="mb-4">{picker}</div>
         {kids.map((k) => (
           <Panel key={k.id + term.id} what={`${k.firstName}'s attendance`} rows={5}>
             <ChildBook schoolId={school.id} child={k} term={term} today={today} />
@@ -80,7 +82,8 @@ export default async function RecordBook({ params, searchParams }: {
   // every class at once
   if (!active) return (
     <div className="max-w-4xl">
-      <PageHeader title="Record book" sub="How every class attended, week by week" action={picker} />
+      <PageHeader title="Record book" sub="How every class attended, week by week" />
+      <div className="mb-4">{picker}</div>
       <Panel key={term.id} what="the record book" rows={8}>
         <EveryClass schoolId={school.id} term={term} today={today} list={mine} href={(id) => q({ c: id, v: undefined, w: undefined })} />
       </Panel>
@@ -92,7 +95,8 @@ export default async function RecordBook({ params, searchParams }: {
     const kid = (await rosterOf(school.id, active.id, term)).find((k) => k.id === sp.s);
     if (kid) return (
       <div className="max-w-2xl">
-        <PageHeader back={{ href: q({ s: undefined }), label: active.name }} title={`${kid.firstName} ${kid.lastName}`} sub={`${active.name} · ${kid.admissionNo}`} action={picker} />
+        <PageHeader title={`${kid.firstName} ${kid.lastName}`} sub={`${active.name} · ${kid.admissionNo}`} />
+        <div className="mb-4">{picker}</div>
         <Panel key={kid.id + term.id} what="this child's attendance" rows={6}><ChildBook schoolId={school.id} child={kid} term={term} today={today} plain /></Panel>
         <Link href={`/students/${kid.id}?tab=academics`} className={btnGhostCls + " mt-4"}>Open the student file</Link>
       </div>
@@ -103,7 +107,7 @@ export default async function RecordBook({ params, searchParams }: {
   const prev = mine[at - 1], next = mine[at + 1];
   return (
     <div className={view === "book" ? "" : "max-w-4xl"}>
-      <PageHeader back={mine.length > 1 ? { href: q({ c: undefined, v: undefined, w: undefined }), label: "Every class" } : undefined} title={active.name} sub="Record book" action={picker} />
+      <PageHeader title={active.name} sub="Record book" />
       {mine.length > 1 && (
         <div className="-mt-2 mb-4 flex items-center justify-between text-[14px] font-medium">
           {prev ? <SoftLink href={q({ c: prev.id })} className="inline-flex min-h-10 items-center text-muted-foreground hover:text-primary"><span>← {prev.name}</span></SoftLink> : <span />}
@@ -115,6 +119,7 @@ export default async function RecordBook({ params, searchParams }: {
         { key: "children", label: "Children", href: q({ v: "children" }) },
         { key: "book", label: "Full book", href: q({ v: "book" }) },
       ]} />
+      <div className="mb-4">{picker}</div>
       <Panel key={`${active.id}:${term.id}:${view}`} what={`${active.name}'s record`} rows={8}>
         {view === "week" && <ClassWeek schoolId={school.id} term={term} classId={active.id} today={today} w={sp.w} q={q} />}
         {view === "children" && <ClassChildren schoolId={school.id} term={term} classId={active.id} today={today} q={q} />}
@@ -122,12 +127,12 @@ export default async function RecordBook({ params, searchParams }: {
       </Panel>
       {isAdmin && term.state !== "closed" && (
         // marks are never edited here: pick the day and re-mark it; the record keeps who edited
-        <form action={`/attendance/${active.id}`} method="get" className="mt-5 flex flex-wrap items-end gap-2">
-          <label className="text-[14px] font-medium">Correct a past day
-            <input name="date" type="date" min={term.startsAt} max={today < term.endsAt ? today : term.endsAt} required className={inputCls + " mt-1 h-10 w-auto"} />
-          </label>
-          <button className={btnCls + " h-10"}>Open that register</button>
-        </form>
+        <div className="mt-5"><Sheet id="correct" look="ghost" label="Correct a past day" title="Correct a past day" sub={`${active.name}. The record keeps who changed it.`}>
+          <form action={`/attendance/${active.id}`} method="get" className="flex flex-1 flex-col">
+            <div className="flex-1"><Field label="Which day?"><input name="date" type="date" min={term.startsAt} max={today < term.endsAt ? today : term.endsAt} required className={inputCls} /></Field></div>
+            <SheetFoot save="Open that register" />
+          </form>
+        </Sheet></div>
       )}
     </div>
   );

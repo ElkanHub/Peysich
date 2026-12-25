@@ -25,8 +25,7 @@ const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumF
  *  active — so nothing typed there is retyped here. */
 export async function admitStudent(slug: string, draftId: string | null, f: FormData) {
   const { school } = await requireSchool(slug, ["admin"]);
-  const back = `/students/new${draftId ? `?draft=${draftId}` : ""}`;
-  const fail: (msg: string) => never = (msg) => redirect(withFlash(back, msg, { error: true }));
+  const fail: (msg: string) => never = (msg) => redirect(withFlash("/students", msg, { error: true }));
 
   const firstName = str(f, "firstName"), lastName = str(f, "lastName");
   const sex = String(f.get("sex"));
@@ -41,7 +40,7 @@ export async function admitStudent(slug: string, draftId: string | null, f: Form
   const [{ act }] = await db.select({ act: sql<number>`count(*)` }).from(students)
     .where(and(eq(students.schoolId, school.id), eq(students.status, "active")));
   if (Number(act) >= school.studentCap)
-    fail("Student limit reached for your plan — upgrade in Billing to admit more.");
+    fail("Student limit reached for your plan. Upgrade in Billing to add more.");
 
   const today = schoolToday(school);
   const draft = draftId

@@ -66,7 +66,7 @@ export async function addTeamMember(slug: string, f: FormData): Promise<AddMembe
 /** Change what an existing member can reach. */
 export async function updateMemberGrants(slug: string, userId: string, f: FormData) {
   const { school, user } = await requireFullAdmin(slug);
-  if (userId === user.id) redirect(`/settings?s=people&err=selfgrant`);
+  if (userId === user.id) redirect(withFlash("/settings?s=people", "You cannot change your own access. Ask another person with full access.", { error: true }));
   const [target] = await db.select().from(userTable).where(and(
     eq(userTable.id, userId), eq(userTable.schoolId, school.id), eq(userTable.role, "admin")));
   if (!target) redirect(withFlash(`/settings?s=people`, "That person is no longer on the team.", { error: true }));
@@ -89,11 +89,11 @@ export async function updateMemberGrants(slug: string, userId: string, f: FormDa
 /** Remove a member's login entirely (their records stay; the door closes). */
 export async function revokeTeamMember(slug: string, userId: string) {
   const { school, user } = await requireFullAdmin(slug);
-  if (userId === user.id) redirect(`/settings?s=people&err=selfgrant`);
+  if (userId === user.id) redirect(withFlash("/settings?s=people", "You cannot change your own access. Ask another person with full access.", { error: true }));
   // never remove the last full admin
   const admins = await db.select({ id: userTable.id }).from(userTable).where(and(
     eq(userTable.schoolId, school.id), eq(userTable.role, "admin"), ne(userTable.id, userId)));
-  if (!admins.length) redirect(`/settings?s=people&err=lastadmin`);
+  if (!admins.length) redirect(withFlash("/settings?s=people", "That would leave nobody with full access. Give it to someone else first.", { error: true }));
   await db.delete(userTable).where(and(
     eq(userTable.id, userId), eq(userTable.schoolId, school.id), eq(userTable.role, "admin")));
   revalidatePath(`/settings`);

@@ -1,14 +1,17 @@
-import { Fold, PersonHeader } from "@/ui/person";
+import { PersonHeader } from "@/ui/person";
+import { ConfirmButton } from "@/ui/confirm";
+import { childNames } from "@/core/find-child";
 import { balancesFor } from "@/modules/fees/engine";
 import Link from "next/link";
-import { and, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { Phone, MessageSquare, MonitorSmartphone } from "lucide-react";
 import { db } from "@/db";
 import { guardians, students, studentGuardians, classes } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
-import { Card, Field, Badge, Empty, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Card, Field, Badge, Empty, inputCls, btnCls } from "@/ui/kit";
 import { IssueLoginButton, ResetPasswordButton } from "@/ui/issue-login";
 import { updateGuardian, linkChild, unlinkChild, setPrimaryGuardian } from "../actions";
 import { SubmitButton } from "@/ui/feedback";
@@ -23,12 +26,10 @@ const PREF = {
 
 /** GUARDIAN PROFILE — one family contact, all their children, the other
  *  guardians of those children, and exactly how to reach them. */
-export default async function GuardianProfile({ params, searchParams }: {
+export default async function GuardianProfile({ params }: {
   params: Promise<{ school: string; id: string }>;
-  searchParams: Promise<{ find?: string }>;
 }) {
   const { school: slug, id } = await params;
-  const { find } = await searchParams;
   const { school } = await requireSchool(slug, ["admin"]);
   const [g] = await db.select().from(guardians)
     .where(and(eq(guardians.id, id), eq(guardians.schoolId, school.id)));
@@ -45,7 +46,7 @@ export default async function GuardianProfile({ params, searchParams }: {
     .orderBy(students.lastName, students.firstName);
   const kidIds = kids.map((k) => k.id);
 
-  const [coGuardians, balances, candidates] = await Promise.all([
+  const [coGuardians, balances, names] = await Promise.all([
     kidIds.length
       ? db.selectDistinct({
           id: guardians.id, name: guardians.name, phone: guardians.phone,
@@ -55,16 +56,7 @@ export default async function GuardianProfile({ params, searchParams }: {
           .where(and(inArray(studentGuardians.studentId, kidIds), ne(guardians.id, id)))
       : [],
     balancesFor(school.id, kidIds),
-    find
-      ? db.select({
-          id: students.id, firstName: students.firstName, lastName: students.lastName,
-          admissionNo: students.admissionNo, className: classes.name,
-        }).from(students).leftJoin(classes, eq(students.classId, classes.id))
-          .where(and(eq(students.schoolId, school.id), eq(students.status, "active"),
-            or(ilike(students.firstName, `%${find}%`), ilike(students.lastName, `%${find}%`),
-              ilike(students.admissionNo, `%${find}%`))))
-          .limit(8)
-      : [],
+    childNames(school.id),
   ]);
   const balByKid = balances; // the ledger: adding bills up would count a carried debt twice
   const totalBal = [...balances.values()].reduce((a, b) => a + Math.max(0, b), 0);
@@ -82,6 +74,28 @@ export default async function GuardianProfile({ params, searchParams }: {
         actions={<>
           <a href={`tel:${g.phone.replace(/\s/g, "")}`} className={btnCls} data-nums=""><Phone size={16} /> Call {g.phone}</a>
           <span className="inline-flex items-center gap-1.5 px-1 text-[14.5px] text-muted-foreground"><pref.Icon size={15} /> {pref.hint}</span>
+          <Sheet id="edit" look="ghost" label="Change details" title="Change details" sub={g.name}>
+            <SheetForm action={updateGuardian.bind(null, slug, id)} save="Save">
+              <Field label="Full name"><input name="name" defaultValue={g.name} required className={inputCls} /></Field>
+              <Field label="Phone"><input name="phone" type="tel" defaultValue={g.phone} required className={inputCls} /></Field>
+              <Field label="How to reach them">
+                <select name="contactPref" defaultValue={g.contactPref} className={inputCls}>
+                  <option value="phone">Call them</option>
+                  <option value="sms">Send SMS</option>
+                  <option value="portal">They use the app</option>
+                </select>
+              </Field>
+              <Field label="Relation">
+                <select name="relation" defaultValue={g.relation} className={inputCls}>
+                  {["parent", "mother", "father", "grandparent", "aunt", "uncle", "sibling", "other"]
+                    .map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
+                </select>
+              </Field>
+              <Field label="Email" optional><input name="email" type="email" defaultValue={g.email ?? ""} className={inputCls} /></Field>
+              <Field label="Occupation" optional><input name="occupation" defaultValue={g.occupation ?? ""} className={inputCls} /></Field>
+              <Field label="Office note" optional><input name="note" defaultValue={g.note ?? ""} placeholder="Call after 4pm, works night shift" className={inputCls} /></Field>
+            </SheetForm>
+          </Sheet>
         </>} />
 
       {activeKids === 0 && kids.length > 0 && (
@@ -94,7 +108,7 @@ export default async function GuardianProfile({ params, searchParams }: {
         <Card className="md:col-span-2">
           <div className="flex items-baseline justify-between gap-3"><h2 className="text-[16px] font-semibold">Children</h2>
             {kids.length > 0 && <span className={`text-[15px] font-semibold ${totalBal > 0 ? "text-danger" : "text-success"}`} data-nums="">{totalBal > 0 ? `Owes ${ghs(totalBal)}` : "Fees are cleared"}</span>}</div>
-          {kids.length === 0 && <div className="mt-3"><Empty title="No children linked yet" hint="Search below to link a child." /></div>}
+          {kids.length === 0 && <div className="mt-3"><Empty title="No children linked yet" hint="Link the children this parent is responsible for." /></div>}
           <ul className="mt-2 divide-y divide-border">
             {kids.map((k) => (
               <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
@@ -122,36 +136,18 @@ export default async function GuardianProfile({ params, searchParams }: {
                         <SubmitButton className="rounded border border-border min-h-10 px-3 text-[14px] hover:bg-muted">Make main contact</SubmitButton>
                       </form>}
                   <form action={unlinkChild.bind(null, slug, id, k.id)}>
-                    <SubmitButton className="rounded border border-border min-h-10 px-3 text-[14px] text-danger hover:bg-muted">Unlink</SubmitButton>
+                    <ConfirmButton danger className="rounded border border-border min-h-10 px-3 text-[14px] text-danger hover:bg-muted" title={`Unlink ${k.firstName}?`} body={`${g.name} will no longer see ${k.firstName} or get messages about them. Nothing else is deleted.`} confirmLabel="Unlink">Unlink</ConfirmButton>
                   </form>
                 </span>
               </li>
             ))}
           </ul>
-          <div className="mt-1 border-t border-border"><Fold title="Link another child" open={!!find}>
-          {/* link another child — also the fix for accidental duplicate parents */}
-          <form className="flex items-end gap-2">
-            <Field label="Child's name or admission number">
-              <input name="find" defaultValue={find ?? ""} placeholder="Ama / ADM0012…" className={inputCls} />
-            </Field>
-            <SubmitButton className={btnGhostCls}>Search</SubmitButton>
-          </form>
-          {find && (
-            <ul className="mt-2 space-y-1 text-sm">
-              {candidates.filter((c) => !kidIds.includes(c.id)).map((c) => (
-                <li key={c.id} className="flex items-center justify-between">
-                  <span>{c.lastName}, {c.firstName}
-                    <span className="ml-2 text-[13px] text-muted-foreground">{c.admissionNo} · {c.className ?? "no class"}</span></span>
-                  <form action={linkChild.bind(null, slug, id, c.id)}>
-                    <SubmitButton className="rounded border border-border min-h-10 px-3 text-[14px] font-medium text-primary hover:bg-muted">Link</SubmitButton>
-                  </form>
-                </li>
-              ))}
-              {candidates.filter((c) => !kidIds.includes(c.id)).length === 0 &&
-                <li className="text-muted-foreground">No matching active students.</li>}
-            </ul>
-          )}
-          </Fold></div>
+          <Sheet id="link" look="link" label="Link another child" title={`Link a child to ${g.name}`} sub="The child must already be in the school.">
+            <SheetForm action={linkChild.bind(null, slug, id)} save="Link child" pending="Linking…">
+              <Field label="Which child?"><input name="child" list="children" required autoComplete="off" placeholder="Type the child's name" className={inputCls} /></Field>
+            </SheetForm>
+          </Sheet>
+          <datalist id="children">{names.map((n) => <option key={n} value={n} />)}</datalist>
         </Card>
 
         <div className="contents">
@@ -194,34 +190,6 @@ export default async function GuardianProfile({ params, searchParams }: {
               </ul>
             )}
         </Card>}
-        <Card className="py-1 md:col-span-2"><Fold title="Change name, phone or how to reach them">
-          <form action={updateGuardian.bind(null, slug, id)} className="mt-3 grid grid-cols-2 gap-3">
-            <Field label="Full name"><input name="name" defaultValue={g.name} required className={inputCls} /></Field>
-            <Field label="Phone"><input name="phone" defaultValue={g.phone} required className={inputCls} /></Field>
-            <Field label="Email"><input name="email" type="email" defaultValue={g.email ?? ""} className={inputCls} /></Field>
-            <Field label="Relation">
-              <select name="relation" defaultValue={g.relation} className={inputCls}>
-                {["parent", "mother", "father", "grandparent", "aunt", "uncle", "sibling", "other"]
-                  .map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
-            </Field>
-            <Field label="Occupation"><input name="occupation" defaultValue={g.occupation ?? ""} className={inputCls} /></Field>
-            <Field label="How to reach them">
-              <select name="contactPref" defaultValue={g.contactPref} className={inputCls}>
-                <option value="phone">Call them</option>
-                <option value="sms">Send SMS</option>
-                <option value="portal">They use the app</option>
-              </select>
-            </Field>
-            <div className="col-span-2">
-              <Field label="Office note">
-                <input name="note" defaultValue={g.note ?? ""}
-                  placeholder='e.g. "Call after 4pm — works night shift"' className={inputCls} />
-              </Field>
-            </div>
-            <SubmitButton className={btnGhostCls + " col-span-2"} pendingText="Saving…">Save contact details</SubmitButton>
-          </form>
-        </Fold></Card>
 
       </div>
     </div>

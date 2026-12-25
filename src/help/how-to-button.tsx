@@ -2,10 +2,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LifeBuoy, X, ChevronDown } from "lucide-react";
+import { LifeBuoy, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { HowTo, Section } from "./steps";
 import { Rich } from "./rich";
+import { SheetBody } from "@/ui/sheet";
 
 type ForPage = typeof import("./steps").forPage;
 /** The steps are 40 KB of text — fetched the first time the panel opens,
@@ -50,9 +51,6 @@ export function HowToPanel({ role }: { role: string }) {
   useEffect(() => {
     if (!open) return;
     if (!forPage) import("./steps").then((m) => { forPage = m.forPage; setLoaded(true); });
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
   }, [open]);
   // a new page closes the panel — tracked by comparing, not by an effect
   const [seenPath, setSeenPath] = useState(pathname);
@@ -63,16 +61,8 @@ export function HowToPanel({ role }: { role: string }) {
   const first = sections[0];
 
   return (
-        <div className="print:hidden">
-          <div className="fixed inset-0 z-[60] bg-ink/50 lg:bg-transparent" onClick={() => setOpen(false)} />
-          <div role="dialog" aria-label="How to do things on this page"
-            className="sheet-up fixed inset-x-0 bottom-0 z-[60] max-h-[85dvh] overflow-y-auto rounded-t-2xl bg-card pb-[var(--sab)] shadow-[var(--shadow-lg)] lg:inset-x-auto lg:bottom-auto lg:right-8 lg:top-14 lg:max-h-[calc(100dvh-6rem)] lg:w-[460px] lg:rounded-2xl lg:border lg:border-border">
-            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-              <p className="text-[15px] font-bold">On this page</p>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close"
-                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted"><X size={18} /></button>
-            </div>
-
+    <SheetBody id="howto" title="Show me how" sub="What you can do on this page." done={() => setOpen(false)}>
+      <div className="-mx-5 -mt-4">
             {!loaded ? (
               <p className="px-4 py-5 text-[15px] text-muted-foreground">Loading…</p>
             ) : items.length === 0 ? (
@@ -93,8 +83,8 @@ export function HowToPanel({ role }: { role: string }) {
                 Show me around the app instead
               </button>
             </div>
-          </div>
-        </div>
+      </div>
+    </SheetBody>
   );
 }
 

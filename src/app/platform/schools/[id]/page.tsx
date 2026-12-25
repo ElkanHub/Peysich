@@ -39,7 +39,7 @@ export default async function SchoolDetail({ params }: { params: Promise<{ id: s
   const MODES = ["default", "on", "off"] as const;
   return (
     <div className="max-w-3xl">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">{school.name}{school.isTest && <span className="ml-2 align-middle"><Badge tone="warning">Test</Badge></span>}</h1>
           <p className="text-sm text-muted-foreground">

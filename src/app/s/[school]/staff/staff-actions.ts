@@ -74,7 +74,7 @@ async function smsLogin(school: { id: string; slug: string; name: string }, s: S
 export async function addStaff(slug: string, draftId: string | null, f: FormData) {
   const { school } = await requireSchool(slug, ["admin"]);
   const name = str(f, "name");
-  if (!name) redirect(withFlash("/staff/new", "A full name is needed.", { error: true }));
+  if (!name) redirect(withFlash("/staff", "A full name is needed.", { error: true }));
   const staffType = TYPES.includes(String(f.get("staffType"))) ? String(f.get("staffType")) : "teaching";
   const staffRole = ROLE_FOR[staffType];
   const phone = str(f, "phone");
@@ -251,7 +251,7 @@ export async function fillClassWithTeacher(slug: string, classId: string) {
   const { school } = await requireSchool(slug, ["admin"]);
   const [c] = await db.select().from(classes)
     .where(and(eq(classes.id, classId), eq(classes.schoolId, school.id)));
-  if (!c?.classTeacherId) redirect(`/staff/allocations?err=noteacher`);
+  if (!c?.classTeacherId) redirect(withFlash("/staff/allocations", "Choose the class teacher first.", { error: true }));
   const subs = await db.select().from(subjects).where(eq(subjects.schoolId, school.id));
   for (const sub of subs) {
     await db.insert(teachingAssignments)
@@ -301,7 +301,7 @@ export async function addTeachingRole(slug: string, staffId: string, f: FormData
       role: String(f.get("role")) === "assistant" ? "assistant" : "main",
     });
   } else {
-    redirect(`/staff/allocations?err=roleform`);
+    redirect(withFlash("/staff/allocations", "Choose the person, the subject and at least one level.", { error: true }));
   }
   revalidatePath("/staff/allocations");
   redirect(withFlash("/staff/allocations", "Teaching role added."));

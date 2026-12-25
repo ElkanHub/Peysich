@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { outbox } from "@/db/schema";
@@ -37,8 +36,7 @@ export default async function MessagingHistory({ params }: { params: Promise<{ s
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Messages and top-ups" sub={`Balance ${ghs(balance)}.`}
-        action={{ href: "/billing", label: "Back to Billing" }} />
+      <PageHeader title="Messages and top-ups" sub={`Balance ${ghs(balance)}.`} />
 
       <Card className="mb-6">
         <h2 className="font-semibold">Money in</h2>
@@ -95,7 +93,6 @@ export default async function MessagingHistory({ params }: { params: Promise<{ s
           </tbody>
         </table></div>
       </Card>
-      <p className="mt-4 text-[14px]"><Link href="/billing" className="text-primary underline-offset-2 hover:underline">Back to Billing</Link></p>
     </div>
   );
 }

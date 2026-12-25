@@ -77,7 +77,7 @@ export default async function Assessment({ params, searchParams }: {
     const view = sp.view === "students" ? "students" : "subjects";
     return (
       <div className="max-w-4xl">
-        <PageHeader title={active.name} back={{ href: "/assessment", label: "Scores" }} sub={`${term.name}${term.scoresLocked ? ", closed" : ""}`} />
+        <PageHeader title={active.name} sub={`${term.name}${term.scoresLocked ? ", closed" : ""}`} />
         <Tabs active={view} tabs={[{ key: "subjects", label: "Subjects", href: `/assessment?c=${active.id}` }, { key: "students", label: "Children", href: `/assessment?c=${active.id}&view=students` }]} />
         {view === "students" ? <StudentsView schoolId={school.id} termId={term.id} S={S} classId={active.id} />
           : <SubjectsView S={S} classId={active.id} termId={term.id} schoolId={school.id} />}

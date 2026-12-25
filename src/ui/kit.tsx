@@ -3,22 +3,15 @@ import { Children, Suspense, cloneElement, isValidElement, type ReactNode } from
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { btnCls } from "./classes";
 import { TableSearch } from "./table-search";
-import { PhoneBack } from "./phone-back";
 import { SoftLink } from "./soft-link";
 
 /* Assembly UI kit — one slight curve for actions and structure alike (the
    radius scale lives in globals.css; rounded-full on a padded control resolves to it),
    hairline borders, one accent, stable action placement (doc 06 laws). */
 
-export const inputCls =
-  "w-full rounded-md border border-border bg-card px-3 py-2 text-sm max-md:min-h-11 shadow-[var(--shadow-sm)] outline-none transition-colors placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/25";
-export const btnCls =
-  "inline-flex h-9 max-md:h-11 max-md:text-[15px] items-center justify-center gap-1.5 rounded-full bg-primary px-4.5 text-sm font-semibold text-primary-foreground shadow-[var(--shadow-sm)] transition-all hover:bg-brand-strong active:scale-[.98] disabled:pointer-events-none disabled:opacity-55";
-export const btnGhostCls =
-  "inline-flex h-9 max-md:h-11 max-md:text-[15px] items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-medium shadow-[var(--shadow-sm)] transition-colors hover:border-border-strong hover:bg-muted";
-export const btnDangerCls =
-  "inline-flex h-9 max-md:h-11 max-md:text-[15px] items-center justify-center rounded-full bg-danger px-4.5 text-sm font-semibold text-white shadow-[var(--shadow-sm)] transition-opacity hover:opacity-90";
+export { inputCls, btnCls, btnGhostCls, btnDangerCls } from "./classes";
 
 /** A labelled control. `required` shows a visible marker, `optional` says so
  *  in the label; by default the label says neither. */
@@ -38,20 +31,16 @@ export function Field({ label, children, required, optional }: {
 }
 
 /** Page header: title left, ONE primary action top-right. Always. The line
- *  under it says what the page is for; on a phone "Show me how" sits there too,
+ *  under it says what the page is for (Back is in the bar above, ui/back.tsx); on a phone "Show me how" sits there too,
  *  so nobody has to work a page out alone. */
-export function PageHeader({ title, sub, action, back, help = true }: {
-  /** where this screen sits inside another one: the phone's chevron goes there, a desktop reads the words */
-  back?: { href: string; label: string };
+export function PageHeader({ title, sub, action, help = true }: {
   title: string; sub?: ReactNode; action?: { href: string; label: string } | React.ReactNode; help?: boolean;
 }) {
   const link = action != null && typeof action === "object" && "href" in action;
   return (
     <div className="mb-4 lg:mb-6">
-      {back && <SoftLink href={back.href} className="mb-0.5 inline-flex items-center text-[14px] font-medium text-primary max-lg:hidden">← {back.label}</SoftLink>}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3">
         <div className={cn("flex min-w-0 items-center", link && "flex-1")}>
-          <PhoneBack to={back?.href} />
           <h1 className="min-w-0 text-[23px] font-bold leading-tight tracking-[-0.028em]">{title}</h1>
         </div>
         {link ? <Link href={action.href} className={cn(btnCls, "shrink-0")}>{action.label}</Link> : (action as React.ReactNode)}

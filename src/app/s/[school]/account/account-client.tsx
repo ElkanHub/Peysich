@@ -1,9 +1,10 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Camera } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
-import { Card, Field, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
-import { SubmitButton } from "@/ui/feedback";
+import { Card, Field, Row, RowList, inputCls, btnGhostCls } from "@/ui/kit";
+import { say } from "@/ui/feedback";
+import { Sheet, SheetFoot, useSheet } from "@/ui/sheet";
 import { useR2Upload, UploadProgress } from "@/ui/upload";
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -12,52 +13,52 @@ const IMAGE_LABEL = "JPG, PNG or WebP";
 /** The client half of My Account: avatar, profile, password. */
 export function AccountCards() {
   const { data: session } = useSession();
-  const [name, setName] = useState<string | null>(null);
-  const [msg, setMsg] = useState("");
-  const [pwMsg, setPwMsg] = useState("");
-  const u = session?.user as { name: string; email: string } | undefined;
-
+  const u = session?.user as { name: string; email: string; username?: string | null } | undefined;
   return (
     <>
       <AvatarCard />
-      <Card>
-        <h2 className="font-semibold">Profile</h2>
-        <form className="mt-3 space-y-3"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const { error } = await authClient.updateUser({ name: name ?? u?.name ?? "" });
-            setMsg(error ? error.message ?? "Failed" : "Saved ✓");
-          }}>
-          <Field label="Full name">
-            <input value={name ?? u?.name ?? ""} onChange={(e) => setName(e.target.value)} className={inputCls} />
-          </Field>
-          <Field label="Email / login">
-            <input value={u?.email ?? ""} disabled className={inputCls + " opacity-60"} />
-          </Field>
-          <SubmitButton className={btnCls}>Save</SubmitButton>
-          {msg && <span className="ml-2 text-sm text-success">{msg}</span>}
-        </form>
-      </Card>
-      <Card>
-        <h2 className="font-semibold">Change password</h2>
-        <form className="mt-3 space-y-3"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            const { error } = await authClient.changePassword({
-              currentPassword: String(f.get("current")),
-              newPassword: String(f.get("next")),
-              revokeOtherSessions: true,
-            });
-            setPwMsg(error ? error.message ?? "Failed" : "Password changed ✓ (other sessions signed out)");
-          }}>
-          <Field label="Current password"><input name="current" type="password" required className={inputCls} /></Field>
-          <Field label="New password (min 8)"><input name="next" type="password" minLength={8} required className={inputCls} /></Field>
-          <SubmitButton className={btnCls}>Change password</SubmitButton>
-          {pwMsg && <p className="text-sm text-success">{pwMsg}</p>}
-        </form>
-      </Card>
+      <RowList>
+        <Sheet id="name" hold look="row" rowTitle="Your name" rowSub={u?.name ?? "…"} title="Your name"><NameForm name={u?.name ?? ""} /></Sheet>
+        <Row title="You sign in as" sub={u?.username ?? u?.email ?? "…"} />
+        <Sheet id="password" hold look="row" rowTitle="Password" rowSub="Change it" title="Change your password" sub="Other phones and computers are signed out."><PasswordForm /></Sheet>
+      </RowList>
     </>
+  );
+}
+
+/** A form that saves from the browser: the reason it failed on top, Save along the bottom. */
+function AccountForm({ save, done, children }: { save: (f: FormData) => Promise<string | null>; done: string; children: React.ReactNode }) {
+  const sheet = useSheet(), [error, setError] = useState<string | null>(null), [busy, start] = useTransition();
+  return (
+    <form className="flex flex-1 flex-col" onSubmit={(e) => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      start(async () => { const bad = await save(f); setError(bad); if (!bad) { sheet?.close(); say(done); } });
+    }}>
+      <div className="flex-1 space-y-4 pb-5">
+        {error && <p role="alert" className="rounded-md bg-danger-soft px-3.5 py-3 text-[15px] font-medium text-danger">{error}</p>}
+        {children}
+      </div>
+      <SheetFoot save={busy ? "Saving…" : "Save"} disabled={busy} />
+    </form>
+  );
+}
+function NameForm({ name }: { name: string }) {
+  return (
+    <AccountForm done="Your name is saved." save={async (f) => (await authClient.updateUser({ name: String(f.get("name")).trim() })).error?.message ?? null}>
+      <Field label="Full name"><input name="name" required defaultValue={name} className={inputCls} /></Field>
+    </AccountForm>
+  );
+}
+function PasswordForm() {
+  return (
+    <AccountForm done="Password changed." save={async (f) => {
+      const { error } = await authClient.changePassword({ currentPassword: String(f.get("current")), newPassword: String(f.get("next")), revokeOtherSessions: true });
+      return error ? (error.code === "INVALID_PASSWORD" ? "That is not your password now. Try again." : error.message ?? "It could not be changed. Try again.") : null;
+    }}>
+      <Field label="Password now"><input name="current" type="password" autoComplete="current-password" required className={inputCls} /></Field>
+      <Field label="New password, at least 8 letters or numbers"><input name="next" type="password" autoComplete="new-password" minLength={8} required className={inputCls} /></Field>
+    </AccountForm>
   );
 }
 
@@ -75,7 +76,7 @@ function AvatarCard() {
     <Card>
       <h2 className="font-semibold">Profile picture</h2>
       <p className="mt-0.5 text-[13.5px] text-muted-foreground">
-        Only shows inside the app (sidebar) — separate from any photo the school keeps on documents.
+        Only shows inside the app. It is separate from the photo the school keeps.
       </p>
       <div className="mt-3 flex items-center gap-4">
         <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft ring-1 ring-border">

@@ -4,7 +4,10 @@ import { db } from "@/db";
 import { applicants, applicantGuardians, levels, classes, students, guardians } from "@/db/schema";
 import { requireModule } from "@/core/school-context";
 import { getIntakeConfig, parseDocs, STAGES, STAGE_LABEL } from "@/modules/admissions/config";
-import { Empty, PageHeader, Row, RowList, Stat, StatStrip, btnCls } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { addApplicant } from "./actions";
+import { relationOptions } from "../students/student-form";
+import { Empty, Field, PageHeader, Row, RowList, Stat, StatStrip, btnCls, inputCls } from "@/ui/kit";
 import { fmtDate } from "@/lib/day";
 
 /** The admissions desk — a pipeline, not a table. Every applicant sits in
@@ -66,7 +69,24 @@ export default async function Admissions({ params, searchParams }: {
 
   return (
     <div className="max-w-5xl">
-      <PageHeader title="Admissions" action={{ href: "/admissions/new", label: "New application" }}
+      <PageHeader title="Admissions" action={
+        <Sheet id="new" label="New application" title="New application" sub="Name, level and a phone number are enough for now.">
+          <SheetForm action={addApplicant.bind(null, slug)} save="Save application">
+            <Field label="Child's full name"><input name="name" required className={inputCls} /></Field>
+            <Field label="Level they want"><select name="levelId" className={inputCls}>{lvs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
+            <Field label="Parent's name" optional><input name="guardianName" className={inputCls} /></Field>
+            <Field label="Parent's phone"><input name="guardianPhone" type="tel" required className={inputCls} /></Field>
+            <Field label="Who" optional><select name="relation" className={inputCls}>{relationOptions}</select></Field>
+            <Field label="Parent's email" optional><input name="guardianEmail" type="email" className={inputCls} /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Date of birth" optional><input name="dob" type="date" className={inputCls} /></Field>
+              <Field label="Boy or girl" optional><select name="sex" className={inputCls}><option value="">Not said</option><option value="female">Girl</option><option value="male">Boy</option></select></Field>
+            </div>
+            <Field label="School they attend now" optional><input name="prevSchool" className={inputCls} /></Field>
+            <Field label="How did they hear of you?" optional><input name="source" placeholder="Church member" className={inputCls} /></Field>
+          </SheetForm>
+        </Sheet>
+      }
         sub={cfg.open ? `Children asking to join${cfg.closesOn ? `. Closes ${fmtDate(cfg.closesOn)}` : ""}.` : "Applications are closed. Open them under Seats and documents."} />
 
       {rows.length > 0 && (
@@ -101,7 +121,7 @@ export default async function Admissions({ params, searchParams }: {
 
       {rows.length === 0 ? (
         <Empty art="empty-students" title="No applications yet"
-          hint="When a parent asks for a place, write down the child's name, the class and a phone number. You follow it here until they join." action={<Link href="/admissions/new" className={btnCls}>New application</Link>} />
+          hint="When a parent asks for a place, write down the child's name, the class and a phone number. You follow it here until they join." action={<Link href="/admissions?open=new" className={btnCls}>New application</Link>} />
       ) : (
         /* the pipeline: four stages left to right. Below lg it is one row that
            scrolls sideways — each column most of the screen wide, snapping —
@@ -170,7 +190,7 @@ export default async function Admissions({ params, searchParams }: {
       {(byStage("waitlist").length > 0 || byStage("rejected").length > 0) && (
         <details className="mt-4">
           <summary className="cursor-pointer text-[13.5px] font-medium text-muted-foreground">
-            Waitlisted {byStage("waitlist").length} · Rejected {byStage("rejected").length} — show
+            Waiting list {byStage("waitlist").length}, turned down {byStage("rejected").length}
           </summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {[...byStage("waitlist"), ...byStage("rejected")].map((a) => (

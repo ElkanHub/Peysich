@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { and, eq, ilike, or, sql, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { students, classes } from "@/db/schema";
+import { students, classes, guardians, studentGuardians } from "@/db/schema";
 import { requireSchool, getTeacherScope } from "@/core/school-context";
 import { r2Enabled, presignDownload } from "@/lib/r2";
+import { Sheet } from "@/ui/sheet";
+import { StudentForm } from "./student-form";
 import { DataTable, Empty, PageHeader, SectionHead, Tr, Td, Badge, Row, RowList, btnGhostCls, btnCls } from "@/ui/kit";
 import { Pagination, SearchBox, Filters } from "@/ui/list-controls";
 import { PER_PAGE } from "@/lib/utils";
-import { discardAdmission } from "./new/actions";
+import { admitStudent, discardAdmission } from "./new/actions";
 import { SubmitButton } from "@/ui/feedback";
 
 export default async function Students({ params, searchParams }: {
@@ -56,11 +58,12 @@ export default async function Students({ params, searchParams }: {
     db.select({ n: sql<number>`count(*)` }).from(students).where(where),
     db.select({ id: classes.id, name: classes.name }).from(classes)
       .where(and(eq(classes.schoolId, school.id),
-        myClassIds ? inArray(classes.id, myClassIds) : undefined)),
+        myClassIds ? inArray(classes.id, myClassIds) : undefined)).orderBy(classes.name),
     isAdmin
       ? db.select({
-          id: students.id, firstName: students.firstName, lastName: students.lastName,
-        }).from(students)
+          id: students.id, firstName: students.firstName, lastName: students.lastName, sex: students.sex, classId: students.classId,
+          parent: { name: guardians.name, phone: guardians.phone, relation: guardians.relation },
+        }).from(students).leftJoin(studentGuardians, eq(studentGuardians.studentId, students.id)).leftJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
           .where(and(eq(students.schoolId, school.id), eq(students.status, "draft")))
       : [],
     // one grouped query feeds every KPI tile — no N stat queries
@@ -81,7 +84,11 @@ export default async function Students({ params, searchParams }: {
   return (
     <div>
       <PageHeader title={isAdmin ? "Students" : "My students"} sub={status === "all" ? `${count} children, past and present.` : status === "active" ? `${Number(count).toLocaleString("en-GB")} children${boarderN && isAdmin ? `, ${boarderN} boarding` : ""}.` : `${count} ${status === "alumni" ? "finished school" : "left"}.`}
-        action={isAdmin ? { href: "/students/new", label: "Add a student" } : undefined} />
+        action={isAdmin ? (
+          <Sheet id="new" label="Add a student" title="Add a student" sub="Five things and you are done.">
+            <StudentForm action={admitStudent.bind(null, slug, null)} classes={cls} />
+          </Sheet>
+        ) : undefined} />
 
       {/* after an import: the rows that did not go in, straight from the URL */}
       {isAdmin && sp.issues && (
@@ -101,12 +108,13 @@ export default async function Students({ params, searchParams }: {
         <div className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3">
           <p className="text-sm font-medium">Started in Admissions, not yet saved</p>
           <ul className="mt-1.5 space-y-1 text-sm">
-            {drafts.map((d) => (
+            {drafts.filter((d, i) => drafts.findIndex((x) => x.id === d.id) === i).map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2">
                 <span>{d.firstName} {d.lastName}</span>
                 <span className="flex items-center gap-2">
-                  <Link href={`/students/new?draft=${d.id}`}
-                    className="text-[14px] font-medium text-primary">Finish →</Link>
+                  <Sheet id={`draft-${d.id}`} look="link" label="Finish" title={`Finish adding ${d.firstName}`} sub="From Admissions. Check these and save.">
+                    <StudentForm action={admitStudent.bind(null, slug, d.id)} classes={cls} s={d} parent={d.parent ?? undefined} />
+                  </Sheet>
                   <form action={discardAdmission.bind(null, slug, d.id)}>
                     <SubmitButton className="text-xs text-danger underline-offset-2 hover:underline">Discard</SubmitButton>
                   </form>
@@ -133,7 +141,7 @@ export default async function Students({ params, searchParams }: {
             ? "Try another name, or clear the filters."
             : "Admit your first student, or bring your whole roster in from Excel in one go."}
           action={isAdmin && !(sp.search || classFilter || sp.sex) ? <>
-            <Link href="/students/new" className={btnCls}>Add a student</Link>
+            <Link href="/students?open=new" className={btnCls}>Add a student</Link>
             <Link href="/students/import" className={btnGhostCls}>Import a sheet</Link>
           </> : undefined} />
       ) : (<>

@@ -2,6 +2,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { withFlash } from "@/lib/flash";
 import { db } from "@/db";
 import {
   assessmentComponents, componentScores, sectionConfig, skillDomains, skillRatings,
@@ -41,17 +42,17 @@ export async function saveScheme(slug: string, f: FormData) {
 
   const kept = rows.filter((r) => !r.del);
   const names = kept.map((r) => r.name.toLowerCase());
-  if (new Set(names).size !== names.length) redirect(`${back}?s=${section}&err=dupname`);
-  if (kept.some((r) => !r.name)) redirect(`${back}?s=${section}&err=noname`);
+  if (new Set(names).size !== names.length) redirect(withFlash(`${back}?s=${section}`, "Two of them have the same name.", { error: true }));
+  if (kept.some((r) => !r.name)) redirect(withFlash(`${back}?s=${section}`, "Every test needs a name.", { error: true }));
   const total = kept.reduce((a, r) => a + r.weight, 0);
-  if (total !== 100) redirect(`${back}?s=${section}&err=total&t=${total}`);
+  if (total !== 100) redirect(withFlash(`${back}?s=${section}`, `They must add up to 100. Right now they make ${total}.`, { error: true }));
 
   // removing a component that already has marks needs an explicit tick
   for (const r of rows.filter((r) => r.del && r.id)) {
     const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(componentScores)
       .where(eq(componentScores.componentId, r.id!));
     if (Number(n) > 0 && f.get("confirmDelete") !== "on")
-      redirect(`${back}?s=${section}&err=hasmarks`);
+      redirect(withFlash(`${back}?s=${section}`, "That test already has marks. Tick the last box to remove it with them.", { error: true }));
   }
 
   for (const r of rows) {
@@ -77,9 +78,9 @@ export async function saveSkillScale(slug: string, f: FormData) {
   const { school } = await requireModule(slug, "assessment", ["admin"]);
   const section = asSection(f.get("section"));
   const labels = f.getAll("label").map((l) => String(l).trim()).filter(Boolean);
-  if (labels.length < 2) redirect(`${back}?s=${section}&err=scale2`);
+  if (labels.length < 2) redirect(withFlash(`${back}?s=${section}`, "Keep at least two steps.", { error: true }));
   if (new Set(labels.map((l) => l.toLowerCase())).size !== labels.length)
-    redirect(`${back}?s=${section}&err=dupname`);
+    redirect(withFlash(`${back}?s=${section}`, "Two of them have the same name.", { error: true }));
   await db.update(sectionConfig).set({ skillScale: labels })
     .where(and(eq(sectionConfig.schoolId, school.id), eq(sectionConfig.section, section)));
   revalidatePath(back); revalidatePath("/assessment");
@@ -92,7 +93,7 @@ export async function addSkillArea(slug: string, f: FormData) {
   if (!name) redirect(`${back}?s=preschool`);
   const all = await db.select().from(skillDomains).where(eq(skillDomains.schoolId, school.id));
   if (all.some((d) => d.name.toLowerCase() === name.toLowerCase()))
-    redirect(`${back}?s=preschool&err=dupname`);
+    redirect(withFlash(`${back}?s=preschool`, "That skill is already on the list.", { error: true }));
   await db.insert(skillDomains).values({
     id: uid(), schoolId: school.id, name, sortOrder: all.length,
   });
@@ -116,7 +117,7 @@ export async function deleteSkillArea(slug: string, domainId: string, f: FormDat
   const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(skillRatings)
     .where(eq(skillRatings.domainId, domainId));
   if (Number(n) > 0 && f.get("confirm") !== "on")
-    redirect(`${back}?s=preschool&err=hasratings`);
+    redirect(withFlash(`${back}?s=preschool`, "Children are already rated on it. Tick the box to remove those ratings too.", { error: true }));
   await db.delete(skillDomains)
     .where(and(eq(skillDomains.id, domainId), eq(skillDomains.schoolId, school.id)));
   revalidatePath(back);

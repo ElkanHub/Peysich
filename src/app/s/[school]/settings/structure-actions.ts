@@ -2,6 +2,7 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { withFlash } from "@/lib/flash";
 import { db } from "@/db";
 import {
   levels, classes, subjects, students, enrollments, staff,
@@ -72,7 +73,7 @@ export async function deleteSubject(slug: string, subjectId: string, f: FormData
       .where(and(eq(timetableEntries.schoolId, school.id), eq(timetableEntries.subjectId, subjectId))),
   ]);
   const used = assess.length + Number(allocN) + Number(lessonN) > 0;
-  if (used && f.get("confirm") !== "on") redirect("/settings?s=subjects&err=subjinuse");
+  if (used && f.get("confirm") !== "on") redirect(withFlash("/settings?s=subjects", `${sub.name} is in use. Tick the box to say its marks and lessons go too.`, { error: true }));
   if (assess.length) {
     await db.delete(scores).where(inArray(scores.assessmentId, assess.map((a) => a.id)));
     await db.delete(assessments).where(inArray(assessments.id, assess.map((a) => a.id)));
@@ -146,8 +147,8 @@ export async function deleteLevel(slug: string, levelId: string) {
     db.select({ n: sql<number>`count(*)` }).from(feeStructures)
       .where(and(eq(feeStructures.schoolId, school.id), eq(feeStructures.levelId, levelId))),
   ]);
-  if (Number(classN) > 0) redirect("/settings?s=classes&err=levelhasclasses");
-  if (Number(feeN) > 0) redirect("/settings?s=classes&err=levelhasfees");
+  if (Number(classN) > 0) redirect(withFlash("/settings?s=classes", "That level still has classes under it. Move or remove them first.", { error: true }));
+  if (Number(feeN) > 0) redirect(withFlash("/settings?s=classes", "That level still has fee amounts. Clear them under Fees first.", { error: true }));
   await db.delete(levels).where(and(eq(levels.id, levelId), eq(levels.schoolId, school.id)));
   touch();
   redirect("/settings?s=classes&flash=done");
@@ -159,7 +160,9 @@ export async function renameClass(slug: string, classId: string, f: FormData) {
   const { school } = await requireSchool(slug, ["admin"]);
   const name = str(f, "name");
   if (!name) return;
-  await db.update(classes).set({ name })
+  const roomId = str(f, "roomId");
+  if (roomId && !(await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.id, roomId), eq(rooms.schoolId, school.id)))).length) return;
+  await db.update(classes).set({ name, ...(f.has("roomId") ? { roomId } : {}) })
     .where(and(eq(classes.id, classId), eq(classes.schoolId, school.id)));
   touch();
   redirect("/settings?s=classes&flash=saved");
@@ -175,7 +178,7 @@ export async function deleteClass(slug: string, classId: string) {
     db.select({ n: sql<number>`count(*)` }).from(students)
       .where(and(eq(students.schoolId, school.id), eq(students.classId, classId))),
   ]);
-  if (Number(enrolN) > 0 || Number(kidsN) > 0) redirect("/settings?s=classes&err=classinuse");
+  if (Number(enrolN) > 0 || Number(kidsN) > 0) redirect(withFlash("/settings?s=classes", "That class has children or past records, so it stays. You can rename it.", { error: true }));
   await db.delete(timetableEntries).where(and(
     eq(timetableEntries.schoolId, school.id), eq(timetableEntries.classId, classId)));
   await db.delete(classSubjectOverrides).where(and(

@@ -1,19 +1,15 @@
-import { ChevronDown } from "lucide-react";
 import { SectionPick } from "../section-pick";
 import Link from "next/link";
 import { requireModule } from "@/core/school-context";
 import {
   getStructure, SECTIONS, SECTION_LABELS, type Section,
 } from "@/core/academics";
-import { PageHeader, Card, Badge, Tabs, Field, inputCls, btnCls, btnGhostCls } from "@/ui/kit";
-import { SubmitButton } from "@/ui/feedback";
+import { Sheet, SheetForm, SheetRemove } from "@/ui/sheet";
+import { Empty, Field, PageHeader, RowList, SectionHead, Tabs, inputCls } from "@/ui/kit";
 import {
   setSectionMode, addSlot, saveSlot, deleteSlot, saveSectionSubjects, saveClassDeviation,
 } from "./actions";
 
-const ERR: Record<string, string> = {
-  times: "The end time must come after the start time.",
-};
 const KINDS = ["teaching", "assembly", "break", "lunch"] as const;
 const KIND_WORDS = { teaching: "Lesson", assembly: "Assembly", break: "Break", lunch: "Lunch" };
 const t2v = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -23,7 +19,7 @@ const t2v = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${Str
  *  the section inherits (with per-class deviations as the exception). */
 export default async function DayPlanSettings({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ s?: string; v?: string; cls?: string; err?: string }>;
+  searchParams: Promise<{ s?: string; v?: string; cls?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
@@ -38,152 +34,92 @@ export default async function DayPlanSettings({ params, searchParams }: {
   const sectionClasses = S.classes
     .filter((c) => S.sectionOfClass(c) === section)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const openCls = sectionClasses.find((c) => c.id === sp.cls);
+
+  const slotFields = (name: string | undefined, kind: string, start: string, end: string) => <>
+    <input type="hidden" name="section" value={section} />
+    <Field label="Name"><input name="name" defaultValue={name} placeholder={`Period ${slots.filter((x) => x.kind === "teaching").length + 1}`} required className={inputCls} /></Field>
+    <Field label="Kind"><select name="kind" defaultValue={kind} className={inputCls}>{KINDS.map((k) => <option key={k} value={k}>{KIND_WORDS[k]}</option>)}</select></Field>
+    <div className="grid grid-cols-2 gap-3">
+      <Field label="Starts"><input name="start" type="time" defaultValue={start} required className={inputCls} /></Field>
+      <Field label="Ends"><input name="end" type="time" defaultValue={end} required className={inputCls} /></Field>
+    </div>
+  </>;
+  const lastEnd = slots.length ? Math.max(...slots.map((x) => x.endMin)) : 450;
+  const subjectTicks = (on: (id: string) => boolean) => (
+    <div className="divide-y divide-border">
+      {S.subjects.map((s) => <label key={s.id} className="flex min-h-12 items-center gap-3 text-[15.5px]"><input type="checkbox" name="subjectId" value={s.id} defaultChecked={on(s.id)} /> {s.name}</label>)}
+    </div>
+  );
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="The school day" sub="Periods, breaks and subjects. The timetable and score sheets follow it." back={{ href: "/settings", label: "School settings" }} />
+      <PageHeader title="The school day" sub="Periods, breaks and subjects. The timetable and score sheets follow it." action={view === "day" ? (
+        <Sheet id="new" label="Add a period" title="Add a period or a break">
+          <SheetForm action={addSlot.bind(null, slug)} save="Add it" pending="Adding…">{slotFields(undefined, "teaching", t2v(lastEnd), t2v(lastEnd + 40))}</SheetForm>
+        </Sheet>
+      ) : undefined} />
 
-      {sp.err && ERR[sp.err] && (
-        <p className="mb-4 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{ERR[sp.err]}</p>
-      )}
-
-      <SectionPick section={section} href={(s) => `?s=${s}&v=${view}`} />
       <Tabs active={view} tabs={[
         { key: "day", label: "The day", href: `?s=${section}&v=day` }, { key: "subjects", label: "Subjects", href: `?s=${section}&v=subjects` },
         { key: "how", label: "Teaching", href: `?s=${section}&v=how` },
       ]} />
+      <SectionPick section={section} href={(s) => `?s=${s}&v=${view}`} />
 
-      {/* ── teaching mode ── */}
-      {view === "how" && <Card>
-        <h2 className="font-semibold">How {SECTION_LABELS[section]} is taught</h2>
-        <form action={setSectionMode.bind(null, slug)} className="mt-3 space-y-2.5">
-          <input type="hidden" name="section" value={section} />
-          <label className="flex items-start gap-2.5 text-[15.5px]">
-            <input type="radio" name="mode" value="class_teacher" defaultChecked={mode === "class_teacher"} className="mt-0.5" />
-            <span><b>One teacher per class.</b> The class teacher takes every lesson.</span>
-          </label>
-          <label className="flex items-start gap-2.5 text-[15.5px]">
-            <input type="radio" name="mode" value="subject_teaching" defaultChecked={mode === "subject_teaching"} className="mt-0.5" />
-            <span><b>Subject teachers.</b> Different teachers come in for different subjects. Choose them under <Link href="/staff/allocations" className="font-medium text-primary">Who teaches what</Link>.</span>
-          </label>
-          <SubmitButton className={btnCls} pendingText="Saving…">Save</SubmitButton>
-        </form>
-      </Card>}
+      {view === "how" && <>
+        <RowList>
+          <Sheet id="how" look="row" rowTitle={mode === "class_teacher" ? "One teacher per class" : "Subject teachers"}
+            rowSub={mode === "class_teacher" ? "The class teacher takes every lesson" : "Different teachers come in for different subjects"} title={`How ${SECTION_LABELS[section]} is taught`}>
+            <SheetForm action={setSectionMode.bind(null, slug)} save="Save">
+              <input type="hidden" name="section" value={section} />
+              {([["class_teacher", "One teacher per class", "The class teacher takes every lesson."], ["subject_teaching", "Subject teachers", "Different teachers come in for different subjects."]] as const).map(([v, l, hint]) => (
+                <label key={v} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3.5 has-[:checked]:border-primary has-[:checked]:bg-brand-soft">
+                  <input type="radio" name="mode" value={v} defaultChecked={mode === v} className="mt-1" />
+                  <span><span className="block text-[15.5px] font-semibold">{l}</span><span className="block text-[14.5px] text-muted-foreground">{hint}</span></span>
+                </label>
+              ))}
+            </SheetForm>
+          </Sheet>
+        </RowList>
+        <p className="mt-3 px-1"><Link href="/staff/allocations" className="text-[14.5px] font-medium text-primary">Choose who teaches what</Link></p>
+      </>}
 
-      {/* ── day skeleton: one line a period, opened to change it ── */}
-      {view === "day" && <Card>
-        <h2 className="text-[17px] font-semibold">The {SECTION_LABELS[section]} day</h2>
-        <p className="mt-0.5 text-[14.5px] text-muted-foreground">Tap a line to change it.</p>
-        <ul className="mt-2 divide-y divide-border">
+      {/* ── the day: one line a period ── */}
+      {view === "day" && (slots.length === 0 ? <Empty title="Nothing yet" hint="Add the first period of the day." /> : (
+        <RowList>
           {slots.map((sl) => (
-            <li key={sl.id}>
-              <details className="group">
-                <summary className="flex min-h-12 cursor-pointer select-none items-center gap-4 py-1.5 text-[15.5px] [&::-webkit-details-marker]:hidden">
-                  <span className="w-[6.4rem] shrink-0 whitespace-nowrap text-muted-foreground" data-nums="">{t2v(sl.startMin)}–{t2v(sl.endMin)}</span>
-                  <span className={`min-w-0 flex-1 truncate ${sl.kind === "teaching" ? "font-medium" : "text-muted-foreground"}`}>{sl.name}</span>
-                  <ChevronDown size={16} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
-                </summary>
-                <form action={saveSlot.bind(null, slug, sl.id)} className="grid grid-cols-2 gap-3 pb-4 pt-1">
-                  <input type="hidden" name="section" value={section} />
-                  <Field label="Name"><input name="name" defaultValue={sl.name} required className={inputCls} /></Field>
-                  <Field label="Kind"><select name="kind" defaultValue={sl.kind} className={inputCls}>{KINDS.map((k) => <option key={k} value={k}>{KIND_WORDS[k]}</option>)}</select></Field>
-                  <Field label="Starts"><input name="start" type="time" defaultValue={t2v(sl.startMin)} required className={inputCls} /></Field>
-                  <Field label="Ends"><input name="end" type="time" defaultValue={t2v(sl.endMin)} required className={inputCls} /></Field>
-                  <div className="col-span-2 flex items-center justify-between gap-3">
-                    <SubmitButton className={btnGhostCls} pendingText="Saving…">Save</SubmitButton>
-                    <SubmitButton formAction={deleteSlot.bind(null, slug, sl.id, section)} className="min-h-10 px-2 text-[14px] font-medium text-danger" pendingText="Removing…">Remove it and its lessons</SubmitButton>
-                  </div>
-                </form>
-              </details>
-            </li>
+            <Sheet key={sl.id} id={`slot-${sl.id}`} look="row" title={sl.name} sub={KIND_WORDS[sl.kind as keyof typeof KIND_WORDS] ?? "Lesson"}
+              rowTitle={<span className={sl.kind === "teaching" ? "" : "font-normal text-muted-foreground"}>{sl.name}</span>} rowEnd={<span className="text-muted-foreground" data-nums="">{t2v(sl.startMin)} to {t2v(sl.endMin)}</span>}>
+              <SheetForm action={saveSlot.bind(null, slug, sl.id)} save="Save">
+                {slotFields(sl.name, sl.kind, t2v(sl.startMin), t2v(sl.endMin))}
+                <SheetRemove action={deleteSlot.bind(null, slug, sl.id, section)} label="Remove it" title={`Remove ${sl.name}?`} body="Lessons placed in it come off the timetable too." />
+              </SheetForm>
+            </Sheet>
           ))}
-          {slots.length === 0 && <li className="py-3 text-[15px] text-muted-foreground">Nothing yet. Add the first period below.</li>}
-        </ul>
-        <form action={addSlot.bind(null, slug)} className="mt-2 grid grid-cols-2 gap-3 border-t border-border pt-4">
-          <p className="col-span-2 text-[15.5px] font-semibold">Add a period or a break</p>
-          <input type="hidden" name="section" value={section} />
-          <Field label="Name"><input name="name" placeholder={`Period ${slots.filter((x) => x.kind === "teaching").length + 1}`} required className={inputCls} /></Field>
-          <Field label="Kind"><select name="kind" className={inputCls}>{KINDS.map((k) => <option key={k} value={k}>{KIND_WORDS[k]}</option>)}</select></Field>
-          <Field label="Starts"><input name="start" type="time" defaultValue={slots.length ? t2v(Math.max(...slots.map((x) => x.endMin))) : "07:30"} required className={inputCls} /></Field>
-          <Field label="Ends"><input name="end" type="time" defaultValue={slots.length ? t2v(Math.max(...slots.map((x) => x.endMin)) + 40) : "08:10"} required className={inputCls} /></Field>
-          <SubmitButton className={btnCls + " col-span-2 sm:justify-self-start"} pendingText="Adding…">Add it</SubmitButton>
-        </form>
-      </Card>}
+        </RowList>
+      ))}
 
-      {/* ── section subject set ── */}
       {view === "subjects" && <>
-      <Card className="mb-5">
-        <h2 className="font-semibold">{SECTION_LABELS[section]} subjects</h2>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Tick what {SECTION_LABELS[section]} classes study. A subject not on the list? Add it under{" "}
-          <Link href="/settings?s=subjects" className="font-medium text-primary">Subjects</Link>.
-        </p>
-        <form action={saveSectionSubjects.bind(null, slug)} className="mt-3">
-          <input type="hidden" name="section" value={section} />
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-            {S.subjects.map((s) => (
-              <label key={s.id} className="flex items-center gap-2 rounded-md border border-border min-h-11 px-3 text-[15px]">
-                <input type="checkbox" name="subjectId" value={s.id} defaultChecked={secSubjectIds.has(s.id)} />
-                {s.name}
-              </label>
-            ))}
-          </div>
-          <SubmitButton className={btnCls + " mt-3"} pendingText="Saving…">Save subjects</SubmitButton>
-        </form>
-      </Card>
-
-      {/* ── per-class deviations ── */}
-      <Card>
-        <h2 className="font-semibold">Classes in {SECTION_LABELS[section]}</h2>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Every class studies the list above. Change one only if it is different.
-        </p>
-        <ul className="mt-3 divide-y divide-border text-sm">
+        <RowList>
+          <Sheet id="subjects" look="row" rowTitle={`All ${SECTION_LABELS[section]} classes`} rowSub={S.subjects.filter((s) => secSubjectIds.has(s.id)).map((s) => s.name).join(", ") || "No subjects chosen"} title={`What ${SECTION_LABELS[section]} studies`} sub="Every class here studies these.">
+            <SheetForm action={saveSectionSubjects.bind(null, slug)} save="Save subjects">
+              <input type="hidden" name="section" value={section} />
+              {subjectTicks((id) => secSubjectIds.has(id))}
+              <p className="text-[14.5px] text-muted-foreground">Not on the list? <Link href="/settings?s=subjects&open=new" className="font-medium text-primary">Add a subject</Link>.</p>
+            </SheetForm>
+          </Sheet>
+        </RowList>
+        <SectionHead title="Classes that differ" sub="change one only if it studies something else" />
+        <RowList>
           {sectionClasses.map((c) => {
-            const eff = S.effectiveSubjectIds(c.id);
-            const deviates = S.overrides.some((o) => o.classId === c.id);
+            const eff = S.effectiveSubjectIds(c.id), differs = S.overrides.some((o) => o.classId === c.id);
             return (
-              <li key={c.id} className="py-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">{c.name}</span>
-                  <span className="flex items-center gap-2">
-                    <span className="text-[13px] text-muted-foreground" data-nums="">{eff.length} subjects</span>
-                    {deviates && <Badge tone="warning">different</Badge>}
-                    <Link href={`?s=${section}&v=subjects&cls=${c.id}`} className="text-[13.5px] font-medium text-primary">
-                      {openCls?.id === c.id ? "Editing" : "Change"}
-                    </Link>
-                  </span>
-                </div>
-                {openCls?.id === c.id && (
-                  <form action={saveClassDeviation.bind(null, slug, c.id)}
-                    className="mt-2 rounded-md border border-border p-3">
-                    <p className="mb-2 text-[13px] text-muted-foreground">
-                      Tick exactly what <b>{c.name}</b> studies .
-                    </p>
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                      {S.subjects.map((s) => (
-                        <label key={s.id} className="flex items-center gap-2 text-[14px]">
-                          <input type="checkbox" name="subjectId" value={s.id}
-                            defaultChecked={eff.includes(s.id)} />
-                          {s.name}
-                        </label>
-                      ))}
-                    </div>
-                    <div className="mt-3 flex gap-2">
-                      <SubmitButton className={btnCls} pendingText="Saving…">Save {c.name}</SubmitButton>
-                      <Link href={`?s=${section}&v=subjects`} className={btnGhostCls}>Close</Link>
-                    </div>
-                  </form>
-                )}
-              </li>
+              <Sheet key={c.id} id={`class-${c.id}`} look="row" rowTitle={c.name} rowSub={differs ? "Has its own list" : "Same as the others"} rowEnd={<span className="text-muted-foreground" data-nums="">{eff.length} subjects</span>} title={`What ${c.name} studies`}>
+                <SheetForm action={saveClassDeviation.bind(null, slug, c.id)} save="Save">{subjectTicks((id) => eff.includes(id))}</SheetForm>
+              </Sheet>
             );
           })}
-          {sectionClasses.length === 0 && (
-            <li className="py-2 text-muted-foreground">No classes in this section yet.</li>
-          )}
-        </ul>
-      </Card>
+        </RowList>
+        {sectionClasses.length === 0 && <p className="px-1 text-[14.5px] text-muted-foreground">No classes in this part of the school yet.</p>}
       </>}
     </div>
   );

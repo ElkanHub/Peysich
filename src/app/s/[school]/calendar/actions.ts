@@ -2,6 +2,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { withFlash } from "@/lib/flash";
 import { db } from "@/db";
 import { events, holidays } from "@/db/schema";
 import { requireModule } from "@/core/school-context";
@@ -40,7 +41,7 @@ export async function addHoliday(slug: string, f: FormData) {
   const from = String(f.get("from") ?? "");
   const to = String(f.get("to") || from);
   if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from)
-    redirect(`${back}?flash=error`);
+    redirect(withFlash(back, "Give it a name, and a last day that is not before the first.", { error: true }));
   const rows: { id: string; schoolId: string; date: string; name: string }[] = [];
   const d = new Date(from + "T12:00:00Z");
   for (let i = 0; i < 60; i++) {
@@ -49,7 +50,9 @@ export async function addHoliday(slug: string, f: FormData) {
     if (!isWeekend(iso)) rows.push({ id: uid(), schoolId: school.id, date: iso, name });
     d.setUTCDate(d.getUTCDate() + 1);
   }
-  if (rows.length) await db.insert(holidays).values(rows).onConflictDoNothing();
+  if (!rows.length) redirect(withFlash(back, "That is a weekend. There is no school then already.", { error: true }));
+  const made = await db.insert(holidays).values(rows).onConflictDoNothing().returning({ id: holidays.id });
+  if (!made.length) redirect(withFlash(back, from === to ? "That day is already marked as a holiday." : "Those days are already marked as holidays.", { error: true }));
   touch(back);
 }
 

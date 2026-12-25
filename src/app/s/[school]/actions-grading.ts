@@ -16,7 +16,7 @@ export async function saveGradingScheme(
     .filter((b) => b.grade.trim())
     .map((b) => ({ min: Math.max(0, Math.min(100, b.min)), grade: b.grade.trim(), remark: b.remark.trim() }))
     .sort((a, b) => b.min - a.min);
-  if (!clean.length) return { error: "At least one band required" };
+  if (!clean.length) return { error: "Keep at least one grade." };
   await db.insert(gradingSchemes)
     .values({ schoolId: school.id, caWeight: ca, examWeight: 100 - ca, bands: clean })
     .onConflictDoUpdate({

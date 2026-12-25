@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import {
   students, studentFiles, studentItems, enrollments, academicYears,
-  routeStudents,
+  routeStudents, classes,
 } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
 import { uid } from "@/lib/utils";
@@ -15,33 +15,28 @@ import { withFlash } from "@/lib/flash";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim() || null;
 
-/** Update the student's full profile (the Student File's Profile tab). */
+/** The office's side of a child: names, class, admission number. The rest of
+ *  what is known about them is saved group by group (updateStudentDetails). */
 export async function updateStudent(slug: string, id: string, f: FormData) {
   const { school } = await requireSchool(slug, ["admin"]);
-  const admissionNo = str(f, "admissionNo");
+  const fail: (m: string) => never = (m) => redirect(withFlash(`/students/${id}`, m, { error: true }));
+  const admissionNo = str(f, "admissionNo"), firstName = str(f, "firstName"), lastName = str(f, "lastName");
+  if (!firstName || !lastName) fail("First and last name are needed.");
   if (admissionNo) {
-    const [dup] = await db.select({ id: students.id }).from(students).where(and(
+    const [dup] = await db.select({ f: students.firstName, l: students.lastName }).from(students).where(and(
       eq(students.schoolId, school.id), eq(students.admissionNo, admissionNo), ne(students.id, id)));
-    if (dup) redirect(`/students/${id}/edit?err=admno`);
+    if (dup) fail(`${admissionNo} already belongs to ${dup.f} ${dup.l}. Nothing was saved.`);
   }
-  await db.update(students).set({
-    ...(admissionNo ? { admissionNo } : {}),
-    idNumber: str(f, "idNumber"),
-    firstName: String(f.get("firstName")), lastName: String(f.get("lastName")),
-    otherNames: str(f, "otherNames"), sex: String(f.get("sex")) as "male" | "female",
-    dob: str(f, "dob"), placeOfBirth: str(f, "placeOfBirth"),
-    nationality: str(f, "nationality"), hometown: str(f, "hometown"),
-    religion: str(f, "religion"), address: str(f, "address"),
-    previousSchool: str(f, "previousSchool"), bloodGroup: str(f, "bloodGroup"),
-    medicalNotes: str(f, "medicalNotes"),
-    emergencyName: str(f, "emergencyName"), emergencyPhone: str(f, "emergencyPhone"),
-    classId: str(f, "classId"),
-    boarding: f.get("boarding") === "on", admittedOn: str(f, "admittedOn"),
-  }).where(and(eq(students.id, id), eq(students.schoolId, school.id)));
   const classId = str(f, "classId");
+  if (classId && !(await db.select({ id: classes.id }).from(classes).where(and(eq(classes.id, classId), eq(classes.schoolId, school.id)))).length) fail("Choose a class from the list.");
+  await db.update(students).set({
+    ...(admissionNo ? { admissionNo } : {}), firstName, lastName, otherNames: str(f, "otherNames"),
+    sex: f.get("sex") === "female" ? "female" : "male", classId,
+    boarding: f.get("attendance") === "boarder", admittedOn: str(f, "admittedOn"),
+  }).where(and(eq(students.id, id), eq(students.schoolId, school.id)));
   if (classId) await moveClass(school.id, id, classId); // this year's enrolment follows; earlier years keep theirs
   revalidatePath(`/students/${id}`);
-  redirect(withFlash(`/students/${id}`, "Student file saved."));
+  redirect(withFlash(`/students/${id}`, "Saved."));
 }
 
 const DETAIL_KEYS = [
@@ -92,7 +87,7 @@ export async function enrollStudent(slug: string, id: string, f: FormData) {
     }).where(eq(students.id, id));
   }
   revalidatePath(`/students/${id}`);
-  redirect(withFlash(`/students/${id}?tab=academics`, `Enrolled for ${year.name}.`));
+  redirect(withFlash(`/students/${id}?tab=academics`, `Placed for ${year.name}.`));
 }
 
 const EXIT_REASONS = ["transferred", "withdrawn", "completed", "expelled", "other"] as const;
@@ -110,7 +105,7 @@ export async function exitStudent(slug: string, id: string, f: FormData) {
 
   const reason = String(f.get("reason") ?? "");
   if (!(EXIT_REASONS as readonly string[]).includes(reason))
-    redirect(`/students/${id}/exit?err=reason`);
+    redirect(withFlash(`/students/${id}`, "Choose why they are leaving.", { error: true }));
 
   // clearance gate: outstanding fees / custody items need an explicit
   // acknowledgement — and in "block" mode a fee balance stops the exit
@@ -124,10 +119,10 @@ export async function exitStudent(slug: string, id: string, f: FormData) {
       eq(studentItems.studentId, id), isNull(studentItems.returnedAt))),
   ]);
   const bal = gate === "off" ? 0 : ledgerBal;
-  if (gate === "block" && bal > 0) redirect(`/students/${id}/exit?err=clearance`);
+  if (gate === "block" && bal > 0) redirect(withFlash(`/students/${id}`, "Fees are still owed, and this school does not let a child leave until they are cleared.", { error: true }));
   const hasIssues = bal > 0 || custody.length > 0;
   if (hasIssues && f.get("override") !== "on")
-    redirect(`/students/${id}/exit?err=clearance`);
+    redirect(withFlash(`/students/${id}`, "Something is still owed or not returned. Tick the box at the bottom to go ahead anyway.", { error: true }));
 
   const exitDate = String(f.get("exitDate") || "") || schoolToday(school);
   await db.update(students).set({
@@ -208,13 +203,14 @@ export async function addStudentFile(slug: string, id: string, payload: {
 export async function addStudentItem(slug: string, id: string, f: FormData) {
   const { school, user } = await requireSchool(slug, ["admin"]);
   const itemName = str(f, "itemName"), location = str(f, "location");
-  if (!itemName || !location) return;
+  if (!itemName || !location) redirect(withFlash(`/students/${id}?tab=documents`, "Say what it is and where it is kept.", { error: true }));
   await db.insert(studentItems).values({
     id: uid(), schoolId: school.id, studentId: id,
     itemName, location, receivedFrom: str(f, "receivedFrom"),
     note: str(f, "note"), receivedBy: user.name,
   });
   revalidatePath(`/students/${id}`);
+  redirect(withFlash(`/students/${id}?tab=documents`, `${itemName} recorded.`));
 }
 
 export async function returnStudentItem(slug: string, id: string, itemId: string, f: FormData) {
@@ -223,4 +219,5 @@ export async function returnStudentItem(slug: string, id: string, itemId: string
     returnedAt: new Date(), returnedTo: str(f, "returnedTo") ?? "guardian",
   }).where(and(eq(studentItems.id, itemId), eq(studentItems.schoolId, school.id)));
   revalidatePath(`/students/${id}`);
+  redirect(withFlash(`/students/${id}?tab=documents`, "Marked as given back."));
 }

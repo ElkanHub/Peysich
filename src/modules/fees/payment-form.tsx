@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Field, inputCls, btnCls } from "@/ui/kit";
-import { SubmitButton } from "@/ui/feedback";
+import { Field, inputCls } from "@/ui/kit";
+import { SheetFoot } from "@/ui/sheet";
 
 /** The cashier's form: amount pre-filled with the balance, Cash chosen,
  *  one big Save. A MoMo or bank payment must carry its reference — the
@@ -12,7 +12,8 @@ export function PaymentForm({ action, owingGhs }: {
   const [method, setMethod] = useState("cash");
   const big = inputCls + " h-12 text-[17px]";
   return (
-    <form action={action} className="mt-3 grid gap-3 sm:grid-cols-2">
+    <form action={action} className="flex flex-1 flex-col">
+      <div className="flex-1 space-y-4 pb-5">
       <Field label="Amount (GHS)">
         <input name="amountGhs" type="number" inputMode="decimal" step="0.01" min="0.01" required
           defaultValue={owingGhs} className={big} data-nums="" />
@@ -25,16 +26,16 @@ export function PaymentForm({ action, owingGhs }: {
         </select>
       </Field>
       {method !== "cash" && (
-        <Field label={method === "momo" ? "MoMo transaction ID (required)" : "Bank reference (required)"}>
+        <Field label={method === "momo" ? "MoMo transaction ID" : "Bank reference"}>
           <input name="reference" required autoFocus className={big} />
         </Field>
       )}
-      <Field label="Note (optional)">
-        <input name="note" placeholder="e.g. paid by uncle" className={big} />
+      <Field label="Note" optional>
+        <input name="note" placeholder="Paid by uncle" className={big} />
       </Field>
-      <SubmitButton className={btnCls + " h-12 text-[16px] sm:col-span-2"} pendingText="Saving…">
-        Save payment
-      </SubmitButton>
+        <p className="text-[14px] text-muted-foreground">Anything over the balance stays as credit. A wrong entry is voided from its receipt, never deleted.</p>
+      </div>
+      <SheetFoot save="Save payment" />
     </form>
   );
 }

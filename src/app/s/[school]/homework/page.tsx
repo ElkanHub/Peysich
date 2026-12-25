@@ -1,4 +1,3 @@
-import { Fold } from "@/ui/person";
 import { classDuring, classesDuring, rosterOf } from "@/core/placement";
 import { getViewingTerm, pickerTerms } from "@/core/terms";
 import { Filters, Pagination } from "@/ui/list-controls";
@@ -15,14 +14,14 @@ import { mondayOf } from "@/core/calendar";
 import Link from "next/link";
 import { createHomework, saveHomeworkConfig } from "./actions";
 import { SetHomeworkForm } from "./set-form";
-import { Card, DataTable, PageHeader, Empty, Stat, StatStrip, Row, RowList, Tr, Td, btnCls } from "@/ui/kit";
-import { SubmitButton } from "@/ui/feedback";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Card, DataTable, PageHeader, Empty, Stat, StatStrip, Row, RowList, Tr, Td } from "@/ui/kit";
 
 const dayWord = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 export default async function Homework({ params, searchParams }: {
   params: Promise<{ school: string }>;
-  searchParams: Promise<{ new?: string; subject?: string; child?: string; c?: string; t?: string; page?: string }>;
+  searchParams: Promise<{ subject?: string; child?: string; c?: string; t?: string; page?: string }>;
 }) {
   const { school: slug } = await params;
   const sp = await searchParams;
@@ -60,7 +59,8 @@ export default async function Homework({ params, searchParams }: {
     const done = new Set(mine.map((s) => s.assignmentId));
     return (
       <div className="max-w-2xl">
-        <PageHeader title="Homework" sub={`What ${me.firstName}'s class was set`} action={picker} />
+        <PageHeader title="Homework" sub={`What ${me.firstName}'s class was set`} />
+        <div className="mb-4">{picker}</div>
         <div className="chip-row mb-4 flex flex-wrap gap-1.5">
           <Link href={`/homework?${keep.slice(1)}`} className={`rounded-full px-3 py-1 text-[13.5px] font-medium ${!sp.subject ? "bg-brand-container text-on-brand-container" : "border border-border hover:bg-muted"}`}>
             All subjects
@@ -123,7 +123,8 @@ export default async function Homework({ params, searchParams }: {
 
     return (
       <div className="max-w-2xl">
-        <PageHeader title="Homework" sub="What has been set for your children" action={picker} />
+        <PageHeader title="Homework" sub="What has been set for your children" />
+        <div className="mb-4">{picker}</div>
         <div className="mb-2 flex flex-wrap gap-1.5">
           <Link href={q(undefined, sp.subject)} className={`rounded-full px-3 py-1 text-[13.5px] font-medium ${!sp.child ? "bg-brand-container text-on-brand-container" : "border border-border hover:bg-muted"}`}>
             All children
@@ -227,14 +228,14 @@ export default async function Homework({ params, searchParams }: {
     return (
       <div className="max-w-3xl">
         <PageHeader title="Homework" sub="What you have set, and who has handed it in."
-          action={term.writable && !sp.new ? { href: "/homework?new=1", label: "Set homework" } : undefined} />
-        {term.writable && sp.new && <Card className="mb-5" id="set">
-          <h2 className="text-[17px] font-semibold">Set homework</h2>
-          <SetHomeworkForm action={createHomework.bind(null, slug)}
-            classes={myCls.map((c) => ({ id: c.id, name: c.name }))}
-            subjects={allSubs.map((s) => ({ id: s.id, name: s.name }))}
-            pairs={pairs} defaultClassId={defaultClassId} defaultDue={tomorrow} />
-        </Card>}
+          action={term.writable ? (
+            <Sheet id="new" label="Set homework" title="Set homework">
+              <SetHomeworkForm action={createHomework.bind(null, slug)}
+                classes={myCls.map((c) => ({ id: c.id, name: c.name }))}
+                subjects={allSubs.map((s) => ({ id: s.id, name: s.name }))}
+                pairs={pairs} defaultClassId={defaultClassId} defaultDue={tomorrow} />
+            </Sheet>
+          ) : undefined} />
         <div className="mb-4">{picker}</div>
         {rows.length === 0 ? (
           <Empty art="empty-homework" title="Nothing set yet"
@@ -282,7 +283,8 @@ export default async function Homework({ params, searchParams }: {
     ]);
     return (
       <div className="max-w-3xl">
-        <PageHeader back={{ href: `/homework?${keep.slice(1)}`, label: "Every class" }} title={active.name} sub={`Homework, ${Number(n.n)} set in ${term.name}`} action={picker} />
+        <PageHeader title={active.name} sub={`Homework, ${Number(n.n)} set in ${term.name}`} />
+        <div className="mb-4">{picker}</div>
         <div className="mb-3"><Filters current={{ subject: sp.subject }} filters={[{ name: "subject", allLabel: "All subjects", options: allSubs.map((s) => ({ value: s.id, label: s.name })) }]} /></div>
         {rows.length ? (
           <RowList>
@@ -320,7 +322,8 @@ export default async function Homework({ params, searchParams }: {
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Homework" sub="What every class has been set." action={picker} />
+      <PageHeader title="Homework" sub="What every class has been set." />
+      <div className="mb-4">{picker}</div>
       <StatStrip className="mb-5" cols={live ? 4 : 3}>
         <Stat label="Set this term" value={String(total)} />
         {live && <Stat label="Due this week" value={String(perClass.reduce((a, p) => a + Number(p.week), 0))} />}
@@ -342,19 +345,20 @@ export default async function Homework({ params, searchParams }: {
         </RowList>
       )}
 
-      <Card className="mt-6 py-1"><Fold title="What we keep" hint={cfg.recordMarks ? "Who handed in, and marks" : cfg.recordSubmissions ? "Who handed in" : "Only what was set"}>
-        <form action={saveHomeworkConfig.bind(null, slug)} className="mt-3 flex flex-wrap items-center gap-4">
-          <label className="flex min-h-10 items-center gap-2 text-[14.5px]">
-            <input type="checkbox" name="recordSubmissions" defaultChecked={cfg.recordSubmissions} />
-            Who handed it in (parents see it)
-          </label>
-          <label className="flex min-h-10 items-center gap-2 text-[14.5px]">
-            <input type="checkbox" name="recordMarks" defaultChecked={cfg.recordMarks} />
-            Marks and feedback too
-          </label>
-          <SubmitButton className={btnCls} pendingText="Saving…">Save</SubmitButton>
-        </form>
-      </Fold></Card>
+      <div className="mt-6"><RowList>
+        <Sheet id="keep" look="row" rowTitle="What we keep about homework" rowSub={cfg.recordMarks ? "Who handed in, and marks" : cfg.recordSubmissions ? "Who handed in" : "Only what was set"} title="What we keep about homework">
+          <SheetForm action={saveHomeworkConfig.bind(null, slug)} save="Save">
+            <label className="flex min-h-11 items-center gap-2.5 text-[15.5px]">
+              <input type="checkbox" name="recordSubmissions" defaultChecked={cfg.recordSubmissions} />
+              Who handed it in (parents see it)
+            </label>
+            <label className="flex min-h-11 items-center gap-2.5 text-[15.5px]">
+              <input type="checkbox" name="recordMarks" defaultChecked={cfg.recordMarks} />
+              Marks and comments too
+            </label>
+          </SheetForm>
+        </Sheet>
+      </RowList></div>
     </div>
   );
 }

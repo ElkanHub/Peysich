@@ -1,6 +1,6 @@
 "use client";
 import { openFinder } from "./finder";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -12,6 +12,7 @@ import {
   ArrowLeftRight, Sun, Moon, CircleHelp, Bell, Search,
   type LucideIcon, BookOpenCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Back } from "./back";
 import { LogoMark } from "./logo";
 import { SignOutButton } from "./signout";
 import { RouteProgress } from "./route-progress";
@@ -346,7 +347,7 @@ export function AppNav(props: { schoolName: string; role: string; userName: stri
       return false;
     };
     const onStart = (e: TouchEvent) => {
-      if (window.innerWidth >= 1024 || openRef.current) return;
+      if (window.innerWidth >= 1024 || openRef.current || document.querySelector("dialog[open]")) return; // a side panel is on top
       if (ownsHorizontal(e.target)) return;
       const t = e.touches[0];
       touch.current = { x: t.clientX, y: t.clientY, horizontal: null, from: "edge", at: null };
@@ -401,7 +402,7 @@ export function AppNav(props: { schoolName: string; role: string; userName: stri
       <aside className="hidden w-60 shrink-0 print:hidden lg:block">
         <div className="fixed inset-y-0 w-60"><SidebarInner {...props} /></div>
       </aside>
-      {/* phone top bar — the one bar a phone gets: menu, the school, the bell, the person */}
+      {/* phone top bar — the one bar a phone gets: the school (or Back), search, the bell, the person */}
       <div className={cn("fixed inset-x-0 top-0 z-40 flex h-[calc(3.5rem+var(--sat))] items-center gap-2 bg-ink pl-4 pr-2.5 pt-[var(--sat)] print:hidden lg:hidden", pathname === "/" && !!TABS[props.role] && "bar-over-photo")}>
         {/* the bottom bar carries Menu; only a person without one needs it up here */}
         {!TABS[props.role] && (
@@ -410,14 +411,20 @@ export function AppNav(props: { schoolName: string; role: string; userName: stri
             <Menu size={22} />
           </button>
         )}
-        {props.logoUrl
-          // eslint-disable-next-line @next/next/no-img-element -- the school's own crest
-          ? <img src={props.logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
-          : <LogoMark size={26} variant="light" className="shrink-0" />}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-semibold leading-tight text-ink-text-strong">{props.schoolName}</span>
-          <span className="block truncate text-[11.5px] capitalize leading-tight text-ink-quiet">{props.role.replace("_", " ")}</span>
-        </span>
+        <Suspense fallback={<span className="flex-1" />}>
+          <Back on="ink" keep instead={
+            <>
+            {props.logoUrl
+              // eslint-disable-next-line @next/next/no-img-element -- the school's own crest
+              ? <img src={props.logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
+              : <LogoMark size={26} variant="light" className="shrink-0" />}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-semibold leading-tight text-ink-text-strong">{props.schoolName}</span>
+              <span className="block truncate text-[11.5px] capitalize leading-tight text-ink-quiet">{props.role.replace("_", " ")}</span>
+            </span>
+            </>
+          } />
+        </Suspense>
         {TABS[props.role] && (
           <button type="button" onClick={openFinder} className="flex h-10 shrink-0 items-center gap-1.5 rounded-md px-2 text-[14px] font-medium text-ink-text hover:bg-ink-2">
             <Search size={19} /> Search

@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { ChevronDown, Ellipsis } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PhoneBack } from "./phone-back";
 import { btnGhostCls } from "./kit";
 
 /* The page of one person (a child, a parent, a teacher) in the same shape every
@@ -15,7 +14,6 @@ export function PersonHeader({ name, photoUrl, sub, note, actions, more }: {
   return (
     <div className="mb-5">
       <div className="flex items-center gap-3.5">
-        <PhoneBack />
         <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-container text-[19px] font-semibold uppercase text-on-brand-container">
           {photoUrl
             // eslint-disable-next-line @next/next/no-img-element
@@ -29,12 +27,12 @@ export function PersonHeader({ name, photoUrl, sub, note, actions, more }: {
         </div>
       </div>
       {(actions || more) && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 max-sm:[&>a]:px-3 max-sm:[&_summary]:px-3">
+        <div className="relative mt-4 flex flex-wrap items-center gap-2 max-sm:[&>a]:px-3 max-sm:[&_summary]:px-3">
           {actions}
           {more && (
-            <details className="group relative">
+            <details className="group sm:relative">
               <summary className={cn(btnGhostCls, "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}><Ellipsis size={17} /> More</summary>
-              <div className="absolute right-0 z-20 mt-1.5 w-64 overflow-hidden rounded-lg border border-border bg-card py-1 shadow-[var(--shadow-lg)] sm:left-0 sm:right-auto [&_a]:flex [&_a]:min-h-11 [&_a]:items-center [&_a]:px-4 [&_a]:text-[15px] [&_a]:font-medium hover:[&_a]:bg-muted">{more}</div>
+              <div className="absolute inset-x-0 z-20 mt-1.5 overflow-hidden sm:w-72 rounded-lg border border-border bg-card py-1 shadow-[var(--shadow-lg)] sm:left-0 sm:right-auto [&_a]:flex [&_a]:min-h-11 [&_a]:items-center [&_a]:px-4 [&_a]:text-[15px] [&_a]:font-medium hover:[&_a]:bg-muted">{more}</div>
             </details>
           )}
         </div>

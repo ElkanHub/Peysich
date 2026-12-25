@@ -2,6 +2,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { withFlash } from "@/lib/flash";
 import { db } from "@/db";
 import { terms } from "@/db/schema";
 import { requireSchool } from "@/core/school-context";
@@ -16,14 +17,14 @@ export async function updateTermDates(slug: string, termId: string, f: FormData)
   const startsAt = String(f.get("startsAt") ?? "");
   const endsAt = String(f.get("endsAt") ?? "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startsAt) || !/^\d{4}-\d{2}-\d{2}$/.test(endsAt) || endsAt <= startsAt)
-    redirect(`/settings?s=calendar&err=termdates`);
+    redirect(withFlash("/settings?s=calendar", "A term has to end after it starts. Check the two dates.", { error: true }));
   const [t] = await db.select().from(terms)
     .where(and(eq(terms.id, termId), eq(terms.schoolId, school.id)));
   if (!t) redirect(`/settings?s=calendar&flash=error`);
   const siblings = await db.select().from(terms)
     .where(and(eq(terms.schoolId, school.id), ne(terms.id, termId)));
   if (siblings.some((s) => startsAt <= s.endsAt && endsAt >= s.startsAt))
-    redirect(`/settings?s=calendar&err=termoverlap`);
+    redirect(withFlash("/settings?s=calendar", "Those dates sit on top of another term.", { error: true }));
   await db.update(terms).set({ startsAt, endsAt })
     .where(and(eq(terms.id, termId), eq(terms.schoolId, school.id)));
   revalidatePath(`/settings`);
@@ -43,7 +44,7 @@ export async function saveSchoolHours(slug: string, f: FormData) {
   const open = String(f.get("open") ?? "");
   const close = String(f.get("close") ?? "");
   if (!/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close) || close <= open)
-    redirect(`/settings?s=hours&err=hours`);
+    redirect(withFlash("/settings?s=hours", "Closing time has to come after opening time.", { error: true }));
   const { schools } = await import("@/db/schema");
   const settings = { ...(school.settings as Record<string, unknown>), schoolHours: { open, close } };
   await db.update(schools).set({ settings }).where(eq(schools.id, school.id));

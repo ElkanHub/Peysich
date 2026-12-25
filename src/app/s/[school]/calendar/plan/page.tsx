@@ -5,9 +5,9 @@ import { requireModule } from "@/core/school-context";
 import { getPlan } from "@/core/term-plan";
 import { fmtKey, parentText, phaseLine, PLAN_KINDS, PLAN_WORDS, planProblem, suggestPlan, upcoming } from "@/core/term-phase";
 import { listTerms } from "@/core/terms";
-import { SubmitButton } from "@/ui/feedback";
 import { KeyDates } from "@/ui/key-dates";
-import { Card, Empty, PageHeader, btnCls, inputCls } from "@/ui/kit";
+import { Sheet, SheetForm } from "@/ui/sheet";
+import { Card, Empty, PageHeader, inputCls } from "@/ui/kit";
 import { saveTermPlan } from "./actions";
 
 /** The term plan: five dates that tell the whole app what the school should be
@@ -39,7 +39,26 @@ export default async function TermPlan({ params, searchParams }: {
 
   return (
     <div className="max-w-2xl space-y-4">
-      <PageHeader title="Term plan" sub={`${term.year.name} · ${term.name} · ${fmtKey(term.startsAt)} to ${fmtKey(term.endsAt)}`} />
+      <PageHeader title="Term plan" sub={`${term.year.name} · ${term.name} · ${fmtKey(term.startsAt)} to ${fmtKey(term.endsAt)}`} action={closed ? undefined : (
+        <Sheet key={term.id} id="dates" label={saved.length ? "Change the dates" : "Set the dates"} title="Term plan dates" sub="Clear any your school does not have.">
+          <SheetForm action={saveTermPlan.bind(null, slug, term.id)} save="Save the plan">
+            {PLAN_KINDS.map((k) => {
+              const w = PLAN_WORDS[k], p = plan.find((x) => x.kind === k);
+              const input = { type: "date", min: term.startsAt, max: term.endsAt, className: inputCls };
+              return (
+                <fieldset key={k}>
+                  <legend className="text-[15px] font-semibold">{w.label}</legend>
+                  <p className="mb-1.5 text-[13.5px] text-muted-foreground">{w.what}</p>
+                  <div className={w.range ? "grid grid-cols-2 gap-2" : ""}>
+                    <input {...input} aria-label={`${w.label}: ${w.range ? "first day" : "day"}`} name={`${k}_from`} defaultValue={p?.startsOn ?? ""} />
+                    {w.range && <input {...input} aria-label={`${w.label}: last day`} name={`${k}_to`} defaultValue={p?.endsOn ?? ""} />}
+                  </div>
+                </fieldset>
+              );
+            })}
+          </SheetForm>
+        </Sheet>
+      )} />
       {live.length > 1 && (
         <nav className="chip-row flex flex-wrap gap-2">
           {live.map((x) => (
@@ -57,31 +76,14 @@ export default async function TermPlan({ params, searchParams }: {
         <p className="text-[14.5px] text-muted-foreground">
           {closed ? "This term is closed. These are the dates it ran to."
             : saved.length ? phaseLine(term, saved, today, next)
-            : "These dates are suggested from the term's length. Change what is different at your school, clear what you do not have, then save."}
+            : "These dates are suggested from the term's length. Open Set the dates, change what is different at your school, then save."}
         </p>
-        <form key={term.id} action={saveTermPlan.bind(null, slug, term.id)} className="mt-4 divide-y divide-border">
-          {PLAN_KINDS.map((k) => {
-            const w = PLAN_WORDS[k], p = plan.find((x) => x.kind === k);
-            const input = { type: "date", min: term.startsAt, max: term.endsAt, disabled: closed, className: inputCls };
-            return (
-              <fieldset key={k} className="grid gap-2 py-4 first:pt-0 sm:grid-cols-[1fr_260px] sm:items-center">
-                <div>
-                  <legend className="text-[15px] font-semibold">{w.label}</legend>
-                  <p className="text-[13.5px] text-muted-foreground">{w.what}</p>
-                </div>
-                <div className={w.range ? "grid grid-cols-2 gap-2" : ""}>
-                  <input {...input} aria-label={`${w.label}: ${w.range ? "first day" : "day"}`} name={`${k}_from`} defaultValue={p?.startsOn ?? ""} />
-                  {w.range && <input {...input} aria-label={`${w.label}: last day`} name={`${k}_to`} defaultValue={p?.endsOn ?? ""} />}
-                </div>
-              </fieldset>
-            );
-          })}
-          {!closed && (
-            <div className="pt-4">
-              <SubmitButton className={btnCls + " w-full sm:w-auto"} pendingText="Saving…">{saved.length ? "Save the plan" : "Save these dates"}</SubmitButton>
-            </div>
-          )}
-        </form>
+        <dl className="mt-3 divide-y divide-border">
+          {PLAN_KINDS.map((k) => { const p = plan.find((x) => x.kind === k); return (
+            <div key={k} className="flex min-h-11 items-center justify-between gap-3 py-2"><dt className="text-[15px]">{PLAN_WORDS[k].label}</dt>
+              <dd className={`text-right text-[15px] ${p ? "font-medium" : "text-muted-foreground"}`} data-nums="">{p ? `${fmtKey(p.startsOn)}${p.endsOn > p.startsOn ? ` to ${fmtKey(p.endsOn)}` : ""}` : "Not set"}</dd></div>
+          ); })}
+        </dl>
       </Card>
 
       {saved.length > 0 && !closed && (
@@ -93,7 +95,7 @@ export default async function TermPlan({ params, searchParams }: {
               {tell.map((x) => (
                 <li key={x.k} className="flex items-center justify-between gap-3 py-2.5">
                   <span className="min-w-0 text-[14px]"><b>{x.label}.</b> <span className="text-muted-foreground">{x.text}</span></span>
-                  <Link href={`/comms?text=${encodeURIComponent(x.text)}#message`} className="shrink-0 text-[14px] font-medium text-primary">Write it →</Link>
+                  <Link href={`/comms?open=sms&text=${encodeURIComponent(x.text)}`} className="shrink-0 text-[14px] font-medium text-primary">Write it →</Link>
                 </li>
               ))}
             </ul>
