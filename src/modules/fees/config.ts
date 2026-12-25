@@ -33,16 +33,16 @@ import { render } from "@/messaging/render";
 export { SMS_COST_PESEWAS } from "@/lib/sms-cost";
 
 /** When fee reminders last went out (schools.settings.feeRemindersSent). */
-export function getRemindersSent(settings: unknown): { at: Date; n: number } | null {
-  const raw = (settings as { feeRemindersSent?: { at?: string; n?: number } } | null)?.feeRemindersSent;
+export function getRemindersSent(settings: unknown): { at: Date; n: number; /** SMS held until the school tops up */ waiting: number } | null {
+  const raw = (settings as { feeRemindersSent?: { at?: string; n?: number; waiting?: number } } | null)?.feeRemindersSent;
   if (!raw?.at) return null;
   const at = new Date(raw.at);
-  return Number.isNaN(at.getTime()) ? null : { at, n: Number(raw.n ?? 0) };
+  return Number.isNaN(at.getTime()) ? null : { at, n: Number(raw.n ?? 0), waiting: Number(raw.waiting ?? 0) };
 }
 
-/** The " — confirm payment numbers on …" tail every money SMS carries when the school set a number. */
+/** The ". Confirm payment numbers on …" tail every money SMS carries when the school set a number. */
 export const confirmTail = (cfg: FeesConfig) =>
-  cfg.confirmPhone ? ` — confirm payment numbers on ${cfg.confirmPhone}` : "";
+  cfg.confirmPhone ? `. Confirm payment numbers on ${cfg.confirmPhone}` : "";
 
 /** The reminder text, exactly as the parent reads it — the confirm box shows this.
  *  Rendered from the same template notify() sends, so the two never drift. */

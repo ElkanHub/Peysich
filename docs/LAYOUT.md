@@ -38,6 +38,7 @@ when you cannot, say why here.
 5. **Taking away never looks like saving.** It is red, away from Save, and says what
    goes with it before anything happens. What can be undone offers Undo.
 6. **Money, messages and locks ask once more**, with the real numbers.
+   On a phone the question sits along the bottom, where Save is; on a computer, in the middle.
 7. **Back goes where you came from**, at the line you had scrolled to. Changing a
    filter or a tab is not a step back.
 8. **Same words for the same thing.** Add, Change, Remove, Save, Cancel, Close.

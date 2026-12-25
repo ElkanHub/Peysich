@@ -23,6 +23,12 @@ for (const [k, v] of Object.entries(TEMPLATES)) assert.ok(isGsm(v.sms.replace(/\
 assert.equal(smsParts("a".repeat(160)), 1);
 assert.equal(smsParts("a".repeat(161)), 2);
 assert.equal(smsParts("a".repeat(70) + "—"), 2);
+{ // what a phone keyboard types, and the fee reminder with a number to confirm: still one SMS
+  const { plainSms } = await import("./sms-parts"), { reminderBody, confirmTail } = await import("@/modules/fees/config");
+  assert.equal(plainSms("“It’s today” — come…"), '"It\'s today" - come...');
+  const cfg = { confirmPhone: "0244123456" } as Parameters<typeof confirmTail>[0];
+  assert.equal(smsParts(reminderBody("St. Mary's Basic School", cfg, 40000)), 1);
+}
 
 // a bare phone: one SMS at 5p a part, from the shared sender (no per-school sender in meta)
 const absence = { school, kind: "absence" as const, vars: { child: "Ama", office: "0302000000" } };

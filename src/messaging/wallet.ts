@@ -141,11 +141,11 @@ export async function quoteSms(schoolId: string, messages: number, partsEach = 1
 
 /** The confirm-box sentence for a paid send (SIMPLE_STEPS §0: numbers in the question). */
 export function costSentence(q: Awaited<ReturnType<typeof quoteSms>>, reachesApp = false) {
-  if (q.enough) return `Cost ${ghs(q.costPesewas)}. Balance after ${ghs(q.after)}.`;
+  if (q.enough) return `It costs ${ghs(q.costPesewas)}. Balance after ${ghs(q.after)}.`;
   const need = Math.ceil(q.shortfallGhs);
   return reachesApp
-    ? `Not enough balance. This will reach the app for free; top up GHS ${need} to send the SMS.`
-    : `Not enough balance (${ghs(q.balance)}). Top up GHS ${need} under Billing to send the SMS.`;
+    ? `It costs ${ghs(q.costPesewas)} and your SMS balance is too low. Parents on the app get it now, free. The SMS wait, and send by themselves once you top up GHS ${need}.`
+    : `It costs ${ghs(q.costPesewas)} and your SMS balance is too low. The SMS wait, and send by themselves once you top up GHS ${need}.`;
 }
 
 /** Usage since a date, for the Messaging card: by channel and by kind.

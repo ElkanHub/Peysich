@@ -356,12 +356,12 @@ export async function sendFeeReminders(slug: string) {
     to: { kind: "guardian" as const, id: g.id }, kind: "reminder" as const, url: "/fees",
     vars: { amount: ((balance.get(g.sid) ?? 0) / 100).toFixed(2), confirm },
   })));
-  if (!sms.sent && !sms.free) redirect(withFlash(back, sentSentence(sms) || "Nobody has a phone on file — no reminders sent.", { error: true }));
+  if (!sms.sent && !sms.free && !sms.held) redirect(withFlash(back, sentSentence(sms) || "Nobody has a phone on file. No reminders sent.", { error: true }));
   const at = new Date();
   await db.update(schools).set({
-    settings: { ...(school.settings as Record<string, unknown>), feeRemindersSent: { at: at.toISOString(), n: sms.sent } },
+    settings: { ...(school.settings as Record<string, unknown>), feeRemindersSent: { at: at.toISOString(), n: sms.sent + sms.free + sms.held, waiting: sms.held } },
   }).where(eq(schools.id, school.id));
   invalidateSchool(slug);
   touch();
-  redirect(withFlash(back, `Sent at ${at.toTimeString().slice(0, 5)}: ${sentSentence(sms)}`));
+  redirect(withFlash(back, sentSentence(sms)));
 }

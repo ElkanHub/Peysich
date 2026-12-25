@@ -4,7 +4,7 @@ import { Field, inputCls } from "@/ui/kit";
 import { SheetFoot } from "@/ui/sheet";
 import { linkUrl, render, titleOf } from "@/messaging/render";
 import type { ParentReach } from "@/messaging/messages";
-import { isGsm } from "@/messaging/sms-parts";
+import { isGsm, plainSms } from "@/messaging/sms-parts";
 import { smsSegments, withSignature } from "./sms";
 
 const ghs = (p: number) => `GHS ${(p / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -23,8 +23,8 @@ export function BlastForm({ action, schoolName, reach, emails, initial = "" }: {
   const [viaSms, setViaSms] = useState(true);
   const [viaEmail, setViaEmail] = useState(false);
   // the same two texts notify() sends: the ping with a link, and the whole text for phone-only parents
-  const ping = render("announcement_ping", { school: schoolName, title: titleOf(body), link: linkUrl("x".repeat(12)) });
-  const full = withSignature(body, schoolName);
+  const ping = plainSms(render("announcement_ping", { school: schoolName, title: titleOf(body), link: linkUrl("x".repeat(12)) }));
+  const full = plainSms(withSignature(body, schoolName));
   const pingParts = smsSegments(ping), fullParts = smsSegments(full);
   const smsPeople = reach.smsPing + reach.smsFull;
   const smsCount = reach.smsPing * pingParts + reach.smsFull * fullParts;
@@ -33,7 +33,7 @@ export function BlastForm({ action, schoolName, reach, emails, initial = "" }: {
   const enough = reach.balance >= cost;
   const short = Math.max(0, cost - reach.balance);
   const bundle = BUNDLES.find((b) => b * 100 >= short) ?? Math.ceil(short / 100);
-  const plain = isGsm(body);
+  const plain = isGsm(plainSms(body));
   const topUp = viaSms && reach.smsOn && !enough;
 
   const title = viaSms ? `Send to ${people} parents?` : `Email ${emails} parents?`;
@@ -60,7 +60,7 @@ export function BlastForm({ action, schoolName, reach, emails, initial = "" }: {
       </div>
       {!plain && (
         <p className="rounded-md bg-warning-soft px-3 py-2 text-[13.5px] text-warning">
-          A curly quote, dash or emoji makes each SMS hold only 70 letters. Use plain &apos; and &quot; to keep it cheap.
+          An emoji makes each SMS hold only 70 letters, so it costs more. Take it out to keep it cheap.
         </p>
       )}
       {viaSms && (

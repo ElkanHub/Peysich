@@ -22,7 +22,7 @@ import { costSentence, quoteSms } from "@/messaging/wallet";
 import { billsOf, generateInvoicesForTerm, leaversOwing } from "@/modules/fees/engine";
 import { HowToPay } from "@/modules/fees/how-to-pay";
 import { generateInvoices, sendFeeReminders } from "./actions";
-import { Card, PageHeader, Stat, StatStrip, Spot, Empty, Badge, Row, RowList, Tabs, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
+import { Card, PageHeader, Stat, StatStrip, Spot, Empty, Badge, Row, RowList, SectionHead, Tabs, btnCls, btnGhostCls, inputCls } from "@/ui/kit";
 import { ConfirmButton } from "@/ui/confirm";
 import { ChildAvatar } from "@/ui/child-avatar";
 
@@ -305,6 +305,8 @@ export default async function Fees({ params, searchParams }: {
   const reminderText = reminderBody(school.name, cfg, sampleOwing);
   // what the SMS will take from the messaging balance — in the confirm, before the tap
   const reminderQuote = nParents ? await quoteSms(school.id, nParents, smsParts(reminderText)) : null;
+  // waiting only while the balance is still short: a top-up lets them go
+  const waiting = sentToday && reminderQuote && !reminderQuote.enough ? sentToday.waiting : 0;
   const billQuote = preview && preview.created > 0
     ? await quoteSms(school.id, preview.created, smsParts(render("bill", {
         school: school.name, term: term.name, amount: ghs(preview.totalPesewas), due: today, confirm: confirmTail(cfg) })))
@@ -498,34 +500,26 @@ export default async function Fees({ params, searchParams }: {
             <ConfirmButton className={big + " bg-warning"} disabled={!!sentToday || nParents === 0}
               title={`Text ${nParents} parent${nParents === 1 ? "" : "s"}?`}
               body={<>
-                <p>{nParents} SMS. {reminderQuote ? costSentence(reminderQuote) : ""} Each parent gets their own child&apos;s amount. It reads:</p>
+                <p>{reminderQuote ? costSentence(reminderQuote) : ""} Each parent gets their own child&apos;s amount.</p>
+                {reminderQuote && !reminderQuote.enough && <p className="mt-1.5"><Link href="/billing?open=topup" className="font-semibold text-primary">Top up SMS first</Link></p>}
                 <p className="mt-2 rounded-md bg-muted px-3 py-2 text-[14px] text-foreground">{reminderText}</p>
               </>}
               confirmLabel="Send">
               {sentToday
-                ? `Sent at ${sentToday.at.toTimeString().slice(0, 5)} to ${sentToday.n} parent${sentToday.n === 1 ? "" : "s"}`
+                ? waiting ? `${waiting} SMS waiting for balance` : `Sent at ${sentToday.at.toTimeString().slice(0, 5)} to ${sentToday.n} parent${sentToday.n === 1 ? "" : "s"}`
                 : nParents === 0 ? "No parent phone numbers on file" : `Text all ${nParents} parent${nParents === 1 ? "" : "s"}`}
             </ConfirmButton>
           </form>
         </div>
-        {sentToday && <p className="mb-4 text-[13px] text-muted-foreground">One reminder a day. The button wakes up tomorrow.</p>}
-        <Card>
-          <h2 className="font-semibold">Past due, oldest first</h2>
-          <div className="mt-2 divide-y divide-border">
-            {overdueRows.slice((page - 1) * PER, page * PER).map(({ i, s }) => (
-              <div key={i.id} className="flex flex-wrap items-center gap-3 py-2">
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-semibold">{s!.lastName}, {s!.firstName}</span>
-                  <span className="text-[13px] text-muted-foreground">
-                    {classNameById.get(s!.classId ?? "") ?? "—"} · owes <b className="text-danger" data-nums="">{ghs(i.total - i.paid)}</b>
-                  </span>
-                </span>
-                <Badge tone="danger">{daysLate(i.dueDate!)} day{daysLate(i.dueDate!) === 1 ? "" : "s"} late</Badge>
-                <Link href={`/fees/invoice/${i.id}?open=pay`} className={bigGhost}>Record payment</Link>
-              </div>
-            ))}
-          </div>
-        </Card>
+        {sentToday && <p className="mb-4 text-[13px] text-muted-foreground">One reminder a day. You can send again tomorrow.{waiting ? <> The waiting ones go as soon as you <Link href="/billing?open=topup" className="font-medium text-primary">top up SMS</Link>.</> : null}</p>}
+        <SectionHead title="Past due, oldest first" sub="tap to record a payment" className="mt-0" />
+        <RowList>
+          {overdueRows.slice((page - 1) * PER, page * PER).map(({ i, s }) => (
+            <Row key={i.id} href={`/fees/invoice/${i.id}?open=pay`} title={`${s!.lastName}, ${s!.firstName}`}
+              sub={`${classNameById.get(s!.classId ?? "") ?? "No class"}, ${daysLate(i.dueDate!)} day${daysLate(i.dueDate!) === 1 ? "" : "s"} late`}
+              trailing={<b className="text-[15px] text-danger" data-nums="">{ghs(i.total - i.paid)}</b>} />
+          ))}
+        </RowList>
         <Pagination page={page} count={overdueRows.length} perPage={PER} />
       </> : (
         <Empty state="paid" title="Nobody is past the due date"

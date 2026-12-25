@@ -10,6 +10,11 @@ const GSM = new Set(
 );
 const GSM_EXT = new Set("^{}\\[~]|€");
 
+const PLAIN: [RegExp, string][] = [[/ ?[\u2013\u2014] ?/g, " - "], [/[\u2018\u2019\u02BC]/g, "'"], [/[\u201C\u201D]/g, '"'], [/\u2026/g, "..."], [/[\u00A0\u202F]/g, " "], [/\u00B7/g, "-"]];
+/** The same words in the SMS alphabet: a phone keyboard's curly quote or long
+ *  dash would more than double what the school pays. Every SMS goes through this. */
+export const plainSms = (text: string) => PLAIN.reduce((t, [from, to]) => t.replace(from, to), text);
+
 export function smsParts(text: string): number {
   let units = 0;
   for (const ch of text) {
